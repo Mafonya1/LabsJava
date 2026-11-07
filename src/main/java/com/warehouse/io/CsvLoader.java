@@ -44,38 +44,33 @@ public final class CsvLoader {
     }
 
     public Batch parseLine(String line) {
-        String[] p = line.split(";", -1);
-        if (p.length == 0) {
-            throw new CsvLoadException(LoadError.ErrorCode.EMPTY_LINE, "Пустая строка");
-        }
-
-        String first = p[0].trim();
-
-        if ("Archive".equalsIgnoreCase(first)) {
-            if (p.length != 6) {
-                throw new CsvLoadException(LoadError.ErrorCode.WRONG_FIELD_COUNT,
-                        "Archive: нужно 6 полей, есть " + p.length);
-            }
-            int article = parseInt(p[1], "Archive.article");
-            String name = p[2].trim();
-            int qty   = parseInt(p[3], "Archive.quantity");
-            int cell  = parseInt(p[4], "Archive.cell");
-            String date = p[5].trim();
-            return new ArchivedBatch(article, name, qty, cell, date);
-        }
-
-        if (p.length != 7) {
+        String[] p = CsvFormat.split(line);
+        int expected = CsvFormat.COLUMNS;
+        if (p.length != expected) {
             throw new CsvLoadException(LoadError.ErrorCode.WRONG_FIELD_COUNT,
-                    "Imported: нужно 7 полей, есть " + p.length);
+                    "Нужно " + expected + " полей");
         }
-        int article = parseInt(first, "Imported.article");
-        String name = p[1].trim();
-        int qty     = parseInt(p[2], "Imported.quantity");
-        int cell    = parseInt(p[3], "Imported.cell");
-        String date = p[4].trim();
-        String country = p[5].trim();
-        String code    = p[6].trim();
-        return new ImportedBatch(article, name, qty, cell, date, country, code);
+        return parseFields(p);
+    }
+
+    private Batch parseFields(String[] p) {
+
+        String type = p[0].trim();
+        int article = parseInt(p[1], "article");
+        String name = p[2].trim();
+        int quantity = parseInt(p[3], "quantity");
+        int cell = parseInt(p[4], "cell");
+        String date = p[5].trim();
+
+        if (CsvFormat.TYPE_ARCHIVED.equalsIgnoreCase(type)) {
+            return new ArchivedBatch(article, name, quantity, cell, date);
+        }
+        if (CsvFormat.TYPE_IMPORTED.equalsIgnoreCase(type)) {
+            return new ImportedBatch(article, name, quantity, cell, date,
+                    p[6].trim(), p[7].trim());
+        }
+        throw new CsvLoadException(LoadError.ErrorCode.UNKNOWN_TYPE,
+                "Неизвестный тип: '" + type + "' (нужно imported или archived)");
     }
 
     private int parseInt(String raw, String fieldName) {
