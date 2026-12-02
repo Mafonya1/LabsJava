@@ -5,15 +5,20 @@ import com.warehouse.io.CsvSaver;
 import com.warehouse.io.LoadResult;
 import com.warehouse.model.Batch;
 import com.warehouse.model.Editable;
+import com.warehouse.model.ImportedBatch;
 import com.warehouse.structure.HashTable;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
 
 public final class BatchService {
+
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
     // Хранилище - наша хеш-таблица Ключ - артикул.
     private HashTable<Integer, Batch> store = new HashTable<>();
@@ -66,7 +71,13 @@ public final class BatchService {
         if (!(b instanceof Editable e)) throw new IllegalArgumentException("Должен быть Editable");
         List<String> errors = e.validate();
         if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
-        store.put(b.getArticle(), b);
+
+        Batch updated = b;
+        if (b instanceof ImportedBatch imported) {
+            // партию изменили - запоминаем когда (поле changeDate, добавленное в версии 2)
+            updated = imported.withChangeDate(LocalDate.now().format(DATE_FORMAT));
+        }
+        store.put(updated.getArticle(), updated);
     }
 
     public void delete(int article) { store.remove(article); }
