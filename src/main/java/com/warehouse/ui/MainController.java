@@ -47,6 +47,7 @@ public class MainController implements Initializable {
     @FXML private TableColumn<Batch, Integer> colCell;
     @FXML private TableColumn<Batch, String> colDate;
     @FXML private TableColumn<Batch, String> colChangeDate; // Новая колонка
+    @FXML private TableColumn<Batch, String> colNote;       // Колонка поля v3 «Заметка»
     @FXML private TableColumn<Batch, String> colType;
 
     @FXML private Button btnAdd;
@@ -89,6 +90,7 @@ public class MainController implements Initializable {
             return new SimpleStringProperty(t);
         });
         colChangeDate.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getChangeDate())); // Привязка нового поля
+        colNote.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getNote()));             // поле v3
 
         tableView.setItems(rows);
         btnEdit.setDisable(true);
@@ -265,7 +267,7 @@ public class MainController implements Initializable {
         if (targetVersion < 0) return;                      // пользователь отказался
 
         exportTask = new ExportTask(serializer, service.getTable(), path, targetVersion);
-        exportTask.setOnSucceeded(e -> exportFinished(path));
+        exportTask.setOnSucceeded(e -> exportFinished(path, targetVersion));
         exportTask.setOnFailed(e -> taskFailed(exportTask));
         exportTask.setOnCancelled(e -> taskCancelled());
 
@@ -292,21 +294,37 @@ public class MainController implements Initializable {
         ChoiceDialog<Integer> dialog = new ChoiceDialog<>(Batch.CURRENT_VERSION, versions);
         dialog.setTitle("Версия формата");
         dialog.setHeaderText("Выберите версию схемы для сохранения");
-        dialog.setContentText("Версия (1 — старая, без даты изменения; " + Batch.CURRENT_VERSION + " — актуальная):");
+        dialog.setContentText("Версия (1 — без даты изменения и заметки; 2 — без заметки; "
+                + Batch.CURRENT_VERSION + " — актуальная):");
         Optional<Integer> chosen = dialog.showAndWait();
         if (chosen.isEmpty()) return -1;
 
         int version = chosen.get();
         if (version < Batch.CURRENT_VERSION) {
             Alert warning = new Alert(Alert.AlertType.CONFIRMATION,
-                    "В версии " + version + " нет полей, добавленных позже (например, «Дата изменения»). "
-                            + "Они не будут записаны в файл и при следующей загрузке получат значения по умолчанию. Продолжить?",
+                    "В версии " + version + " нет полей: " + lostFields(version) + ". "
+                            + "Они будут ПОТЕРЯНЫ и при следующей загрузке получат значения по умолчанию. Продолжить?",
                     ButtonType.YES, ButtonType.NO);
             warning.setHeaderText("Сохранение в старую версию");
             Optional<ButtonType> answer = warning.showAndWait();
             if (answer.isEmpty() || answer.get() != ButtonType.YES) return -1;
         }
         return version;
+    }
+
+    /** Цепочка шагов миграции, например «v1 → v2 → v3». */
+    private static String migrationPath(int from) {
+        StringBuilder sb = new StringBuilder("v" + from);
+        for (int v = from + 1; v <= Batch.CURRENT_VERSION; v++) sb.append(" → v").append(v);
+        return sb.toString();
+    }
+
+    /** Какие поля пропадут при сохранении в старую версию. */
+    private static String lostFields(int version) {
+        List<String> lost = new ArrayList<>();
+        if (version < 2) lost.add("«Дата изменения»");
+        if (version < 3) lost.add("«Заметка»");
+        return String.join(", ", lost);
     }
 
     @FXML
@@ -368,8 +386,8 @@ public class MainController implements Initializable {
         endTask("Сгенерировано: " + generated.size() + ", в таблице: " + service.getTable().size());
     }
 
-    private void exportFinished(Path path) {
-        endTask("Экспортировано в " + path.getFileName());
+    private void exportFinished(Path path, int version) {
+        endTask("Экспортировано в " + path.getFileName() + " (версия схемы: v" + version + ")");
     }
 
     private void importFinished(Path path) {
@@ -379,6 +397,7 @@ public class MainController implements Initializable {
             // Файл старой версии: прочитан и уже приведён к актуальной в памяти, но применяем только с согласия пользователя
             Alert ask = new Alert(Alert.AlertType.CONFIRMATION,
                     "Файл версии " + loaded.sourceVersion() + ". Мигрировать до " + Batch.CURRENT_VERSION + "?\n"
+                            + "Миграция по шагам: " + migrationPath(loaded.sourceVersion()) + ".\n"
                             + "Для новых полей будут подставлены значения по умолчанию.",
                     ButtonType.YES, ButtonType.NO);
             ask.setHeaderText("Файл старой версии");

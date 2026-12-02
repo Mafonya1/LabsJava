@@ -18,7 +18,7 @@ public class ImportedBatch extends Batch implements Editable {
     private final String country;
     private final String customsCode;
 
-    /** Основной конструктор (v2). Только он помечен для Jackson: у класса должен быть ОДИН такой конструктор. */
+    /** Основной конструктор (v3). Только он помечен для Jackson: у класса должен быть ОДИН такой конструктор. */
     @JsonCreator
     public ImportedBatch(@JsonProperty("article") int article,
                          @JsonProperty("name") String name,
@@ -26,17 +26,24 @@ public class ImportedBatch extends Batch implements Editable {
                          @JsonProperty("cell") int cell,
                          @JsonProperty("arrivalDate") String arrivalDate,
                          @JsonProperty("changeDate") String changeDate,
+                         @JsonProperty("note") String note,
                          @JsonProperty("country") String country,
                          @JsonProperty("customsCode") String customsCode) {
-        super(article, name, quantity, cell, arrivalDate, changeDate);
+        super(article, name, quantity, cell, arrivalDate, changeDate, note);
         this.country = country == null ? "" : country;
         this.customsCode = customsCode == null ? "" : customsCode;
+    }
+
+    /** Для данных без заметки (v2): note получит значение по умолчанию. */
+    public ImportedBatch(int article, String name, int quantity, int cell,
+                         String arrivalDate, String changeDate, String country, String customsCode) {
+        this(article, name, quantity, cell, arrivalDate, changeDate, null, country, customsCode);
     }
 
     /** Для данных без даты изменения (v1): changeDate получит значение по умолчанию. */
     public ImportedBatch(int article, String name, int quantity, int cell,
                          String arrivalDate, String country, String customsCode) {
-        this(article, name, quantity, cell, arrivalDate, null, country, customsCode);
+        this(article, name, quantity, cell, arrivalDate, null, null, country, customsCode);
     }
 
     public String getCountry() { return country; }
@@ -45,7 +52,7 @@ public class ImportedBatch extends Batch implements Editable {
     /** Партии неизменяемы, поэтому «изменить дату» значит создать копию с новой датой. */
     public ImportedBatch withChangeDate(String newChangeDate) {
         return new ImportedBatch(getArticle(), getName(), getQuantity(), getCell(),
-                getArrivalDate(), newChangeDate, country, customsCode);
+                getArrivalDate(), newChangeDate, getNote(), country, customsCode);
     }
 
     @Override

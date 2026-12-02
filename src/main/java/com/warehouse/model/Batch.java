@@ -20,12 +20,16 @@ public abstract class Batch implements Serializable {
      * Актуальная версия схемы данных (одна на весь проект).
      * v1: article, name, quantity, cell, arrivalDate.
      * v2: + changeDate (дата изменения).
+     * v3: + note (заметка).
      * Новая версия: увеличить число и добавить шаг миграции (JsonMigrations и readObject ниже).
      */
-    public static final int CURRENT_VERSION = 2;
+    public static final int CURRENT_VERSION = 3;
 
     /** Значение нового поля для записей из старых файлов (не null). */
     public static final String DEFAULT_CHANGE_DATE = "Не изменялась";
+
+    /** Значение поля v3 «заметка» для записей из файлов v1/v2 (не null). */
+    public static final String DEFAULT_NOTE = "Без заметки";
 
     private final int article;
     private final String name;
@@ -33,15 +37,23 @@ public abstract class Batch implements Serializable {
     private final int cell;
     private final String arrivalDate;
     private final String changeDate;
+    private final String note;
 
-    // Основной конструктор (v2)
-    protected Batch(int article, String name, int quantity, int cell, String arrivalDate, String changeDate) {
+    // Основной конструктор (v3)
+    protected Batch(int article, String name, int quantity, int cell, String arrivalDate,
+                    String changeDate, String note) {
         this.article = article;
         this.name = name == null ? "" : name;
         this.quantity = quantity;
         this.cell = cell;
         this.arrivalDate = arrivalDate == null ? "" : arrivalDate;
         this.changeDate = (changeDate == null || changeDate.isBlank()) ? DEFAULT_CHANGE_DATE : changeDate;
+        this.note = (note == null || note.isBlank()) ? DEFAULT_NOTE : note;
+    }
+
+    // Конструктор для данных версии v2 (поля note нет)
+    protected Batch(int article, String name, int quantity, int cell, String arrivalDate, String changeDate) {
+        this(article, name, quantity, cell, arrivalDate, changeDate, DEFAULT_NOTE);
     }
 
     // Конструктор для данных версии v1 (поля changeDate нет)
@@ -55,11 +67,12 @@ public abstract class Batch implements Serializable {
     public int getCell() { return cell; }
     public String getArrivalDate() { return arrivalDate; }
     public String getChangeDate() { return changeDate; }
+    public String getNote() { return note; }
 
     @Override
     public String toString() {
-        return "Партия{артикул=%d, название='%s', количество=%d, ячейка=%d, дата='%s', изменено='%s'}"
-                .formatted(article, name, quantity, cell, arrivalDate, changeDate);
+        return "Партия{артикул=%d, название='%s', количество=%d, ячейка=%d, дата='%s', изменено='%s', заметка='%s'}"
+                .formatted(article, name, quantity, cell, arrivalDate, changeDate, note);
     }
 
     // ---------- бинарная сериализация с версией ----------
@@ -73,7 +86,8 @@ public abstract class Batch implements Serializable {
             new ObjectStreamField("quantity", int.class),
             new ObjectStreamField("cell", int.class),
             new ObjectStreamField("arrivalDate", String.class),
-            new ObjectStreamField("changeDate", String.class)
+            new ObjectStreamField("changeDate", String.class),
+            new ObjectStreamField("note", String.class)
     };
 
     // Версия, в которую сейчас сохраняем. Её выставляет BinaryBatchSerializer перед записью (отдельно для каждого потока).
@@ -93,6 +107,9 @@ public abstract class Batch implements Serializable {
         if (version >= 2) {                                  // поле v2 пишем только для v2 и выше
             fields.put("changeDate", changeDate);
         }
+        if (version >= 3) {                                  // поле v3 пишем только для v3
+            fields.put("note", note);
+        }
         out.writeFields();
     }
 
@@ -101,6 +118,10 @@ public abstract class Batch implements Serializable {
         ObjectInputStream.GetField fields = in.readFields();
         // В старом файле (v1) поля schemaVersion не было: get вернёт значение по умолчанию 1
         int version = fields.get("schemaVersion", 1);
+        if (version < 1) {
+            throw new InvalidObjectException("Некорректная версия записи: " + version);
+        }
+        // Версию «из будущего» отсекает BinaryBatchSerializer по заголовку файла (BinaryEnvelope)
 
         int readArticle = fields.get("article", 0);
         String readName = (String) fields.get("name", "");
@@ -116,6 +137,14 @@ public abstract class Batch implements Serializable {
             }
         }
 
+        String readNote = DEFAULT_NOTE;                      // миграция v2 -> v3: значение по умолчанию
+        if (version >= 3) {
+            String raw = (String) fields.get("note", DEFAULT_NOTE);
+            if (raw != null && !raw.isBlank()) {
+                readNote = raw;
+            }
+        }
+
         // Поля final, поэтому заполняем их через рефлексию
         setFinalField("article", readArticle);
         setFinalField("name", readName == null ? "" : readName);
@@ -123,6 +152,7 @@ public abstract class Batch implements Serializable {
         setFinalField("cell", readCell);
         setFinalField("arrivalDate", readArrivalDate == null ? "" : readArrivalDate);
         setFinalField("changeDate", readChangeDate);
+        setFinalField("note", readNote);
     }
 
     private void setFinalField(String fieldName, Object value) throws IOException {
@@ -144,11 +174,12 @@ public abstract class Batch implements Serializable {
                 && cell == other.cell
                 && Objects.equals(name, other.name)
                 && Objects.equals(arrivalDate, other.arrivalDate)
-                && Objects.equals(changeDate, other.changeDate);
+                && Objects.equals(changeDate, other.changeDate)
+                && Objects.equals(note, other.note);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(article, name, quantity, cell, arrivalDate, changeDate);
+        return Objects.hash(article, name, quantity, cell, arrivalDate, changeDate, note);
     }
 }

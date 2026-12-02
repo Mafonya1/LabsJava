@@ -10,7 +10,7 @@ import java.nio.file.Path;
 
 /**
  * Бинарный файл: BinaryEnvelope (версия файла + таблица). Версия каждой партии пишется ещё и внутри
- * самой партии (Batch.writeObject), а миграция v1 -> v2 делается в Batch.readObject.
+ * самой партии (Batch.writeObject), а миграция v1 -> v2 -> v3 делается в Batch.readObject.
  */
 public final class BinaryBatchSerializer implements Serializer {
 
@@ -67,6 +67,9 @@ public final class BinaryBatchSerializer implements Serializer {
         } catch (InvalidClassException e) {
             throw new MigrationException(MigrationException.Code.BROKEN_FILE,
                     "Файл создан несовместимой версией классов (serialVersionUID): " + e.getMessage(), e);
+        } catch (InvalidObjectException | ClassCastException e) {
+            throw new MigrationException(MigrationException.Code.BAD_FIELD,
+                    "Неверно заполненное поле в записи: " + e.getMessage(), e);
         } catch (StreamCorruptedException | EOFException e) {
             throw new MigrationException(MigrationException.Code.BROKEN_FILE,
                     "Файл повреждён, обрезан или не является BIN-файлом", e);

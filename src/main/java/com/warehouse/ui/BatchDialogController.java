@@ -9,7 +9,7 @@ import javafx.stage.Stage;
 
 public class BatchDialogController {
 
-    @FXML private TextField tfArticle, tfName, tfQuantity, tfCell, tfDate, tfCountry, tfCustomsCode;
+    @FXML private TextField tfArticle, tfName, tfQuantity, tfCell, tfDate, tfCountry, tfCustomsCode, tfNote;
 
     private Batch result;
 
@@ -21,6 +21,9 @@ public class BatchDialogController {
             tfQuantity.setText(String.valueOf(existing.getQuantity()));
             tfCell.setText(String.valueOf(existing.getCell()));
             tfDate.setText(existing.getArrivalDate());
+            if (!Batch.DEFAULT_NOTE.equals(existing.getNote())) {
+                tfNote.setText(existing.getNote());
+            }
             if (existing instanceof ImportedBatch ib) {
                 tfCountry.setText(ib.getCountry());
                 tfCustomsCode.setText(ib.getCustomsCode());
@@ -40,8 +43,9 @@ public class BatchDialogController {
             String date = tfDate.getText().trim();
             String country = tfCountry.getText().trim();
             String code = tfCustomsCode.getText().trim();
+            String note = tfNote.getText().trim();   // пустая заметка -> значение по умолчанию
 
-            ImportedBatch b = new ImportedBatch(article, name, qty, cell, date, country, code);
+            ImportedBatch b = new ImportedBatch(article, name, qty, cell, date, null, note, country, code);
             var errors = b.validate();
             if (!date.matches("\\d{2}\\.\\d{2}\\.\\d{4}")) {
                 errors.add("Дата должна быть в формате ДД.ММ.ГГГГ (например, 12.05.2026)");

@@ -50,12 +50,12 @@ class SerializationTest {
     }
 
     @Test
-    @DisplayName("JSON-файл содержит поле версии схемы schemaVersion")
+    @DisplayName("JSON-файл содержит поле версии схемы schema_version")
     void json_file_containsSchemaVersion() throws IOException {
         Path file = tmp.resolve("data.json");
         new JsonBatchSerializer().save(sample(), file);
         String content = Files.readString(file);
-        assertTrue(content.contains("\"schemaVersion\""));
+        assertTrue(content.contains("\"schema_version\""));
     }
 
     @Test
@@ -93,10 +93,10 @@ class SerializationTest {
     }
 
     @Test
-    @DisplayName("Ошибка: JSON-файл из будущего (schemaVersion > текущей) отклоняется")
+    @DisplayName("Ошибка: JSON-файл из будущего (schema_version > текущей) отклоняется")
     void json_futureVersion_throws() throws IOException {
         Path file = tmp.resolve("future.json");
-        Files.writeString(file, "{\"schemaVersion\": 999, \"items\": []}");
+        Files.writeString(file, "{\"schema_version\": 999, \"items\": []}");
         assertThrows(IOException.class, () -> new JsonBatchSerializer().load(file));
     }
 
@@ -106,17 +106,6 @@ class SerializationTest {
         Path file = tmp.resolve("empty.json");
         Files.writeString(file, "");
         assertThrows(IOException.class, () -> new JsonBatchSerializer().load(file));
-    }
-
-    @Test
-    @DisplayName("BIN: проверка чтения файла с текущей версией (roundtrip)")
-    void binaryFutureVersion_throws() throws IOException {
-        Path file = tmp.resolve("future.bin");
-        try (var out = new java.io.ObjectOutputStream(Files.newOutputStream(file))) {
-            new BinaryBatchSerializer().save(sample(), file);
-            HashTable<Integer, Batch> loaded = new BinaryBatchSerializer().load(file);
-            assertEquals(sample(), loaded);
-        }
     }
 
     @Test

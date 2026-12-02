@@ -89,7 +89,11 @@ public final class JsonBatchSerializer implements Serializer {
                 throw new MigrationException(MigrationException.Code.BAD_FIELD,
                         "Запись №" + number + ": ожидался объект");
             }
-            JsonMigrations.upgrade((ObjectNode) item, version);   // v1 -> ... -> актуальная
+            try {
+                JsonMigrations.upgrade((ObjectNode) item, version);   // v1 -> v2 -> v3
+            } catch (MigrationException e) {
+                throw new MigrationException(e.getCode(), "Запись №" + number + ": " + e.getMessage(), e);
+            }
             try {
                 Batch batch = mapper.treeToValue(item, Batch.class);
                 table.put(batch.getArticle(), batch);             // заново раскладываем по хеш-таблице

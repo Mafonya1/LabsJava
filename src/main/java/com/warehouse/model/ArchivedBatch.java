@@ -11,20 +11,26 @@ public class ArchivedBatch extends Batch {
     @Serial
     private static final long serialVersionUID = 7314683475770400076L;
 
-    /** Основной конструктор (v2), он же для Jackson: ровно один @JsonCreator на класс. */
+    /** Основной конструктор (v3), он же для Jackson: ровно один @JsonCreator на класс. */
     @JsonCreator
     public ArchivedBatch(@JsonProperty("article") int article,
                          @JsonProperty("name") String name,
                          @JsonProperty("quantity") int quantity,
                          @JsonProperty("cell") int cell,
                          @JsonProperty("arrivalDate") String arrivalDate,
-                         @JsonProperty("changeDate") String changeDate) {
-        super(article, name, quantity, cell, arrivalDate, changeDate);
+                         @JsonProperty("changeDate") String changeDate,
+                         @JsonProperty("note") String note) {
+        super(article, name, quantity, cell, arrivalDate, changeDate, note);
+    }
+
+    /** Для данных без заметки (v2): note получит значение по умолчанию. */
+    public ArchivedBatch(int article, String name, int quantity, int cell, String arrivalDate, String changeDate) {
+        this(article, name, quantity, cell, arrivalDate, changeDate, null);
     }
 
     /** Для данных без даты изменения (v1). */
     public ArchivedBatch(int article, String name, int quantity, int cell, String arrivalDate) {
-        this(article, name, quantity, cell, arrivalDate, null);
+        this(article, name, quantity, cell, arrivalDate, null, null);
     }
 
     @Override

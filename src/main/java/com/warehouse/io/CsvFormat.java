@@ -10,12 +10,36 @@ import java.util.List;
 public final class CsvFormat {
 
     public static final char DELIMITER = ';';
-    // v1: 8 колонок. v2 = v1 + changeDate В КОНЦЕ, поэтому у v1 и v2 первые 8 колонок одинаковые.
+    // v1: 8 колонок. v2 = v1 + changeDate В КОНЦЕ, v3 = v2 + note. Первые колонки у всех версий одинаковые.
     public static final String HEADER_V1 = "type;article;name;quantity;cell;arrivalDate;country;customsCode";
     public static final int COLUMNS_V1 = 8;
 
-    public static final String HEADER = HEADER_V1 + ";changeDate";
-    public static final int COLUMNS = 9;
+    public static final String HEADER_V2 = HEADER_V1 + ";changeDate";
+    public static final int COLUMNS_V2 = 9;
+
+    // v3 = v2 + note В КОНЦЕ
+    public static final String HEADER = HEADER_V2 + ";note";
+    public static final int COLUMNS = 10;
+
+    /** Заголовок для версии схемы 1..3. */
+    public static String headerFor(int version) {
+        return switch (version) {
+            case 1 -> HEADER_V1;
+            case 2 -> HEADER_V2;
+            case 3 -> HEADER;
+            default -> throw new IllegalArgumentException("Неподдерживаемая версия CSV: " + version);
+        };
+    }
+
+    /** Число колонок для версии схемы 1..3. */
+    public static int columnsFor(int version) {
+        return switch (version) {
+            case 1 -> COLUMNS_V1;
+            case 2 -> COLUMNS_V2;
+            case 3 -> COLUMNS;
+            default -> throw new IllegalArgumentException("Неподдерживаемая версия CSV: " + version);
+        };
+    }
 
     public static final String TYPE_IMPORTED = "imported";
     public static final String TYPE_ARCHIVED = "archived";

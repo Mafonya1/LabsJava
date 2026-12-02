@@ -27,12 +27,13 @@ public final class CsvLoader {
         try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             String line;
             int lineNo = 0;
+            int version = Batch.CURRENT_VERSION;      // версию файла определяем по заголовку
             while ((line = reader.readLine()) != null) {
                 lineNo++;
                 if (line.isBlank()) continue;
                 if (lineNo == 1) {
                     try {
-                        checkHeader(line);
+                        version = checkHeader(line);
                         continue;
                     } catch (CsvLoadException e) {
                         errors.add(new LoadError(lineNo, line, e.getCode(), e.getMessage()));
@@ -40,7 +41,7 @@ public final class CsvLoader {
                     }
                 }
                 try {
-                    loaded.add(parseLine(line));
+                    loaded.add(parseLine(line, version));
                 } catch (CsvLoadException e) {
                     errors.add(new LoadError(lineNo, line, e.getCode(), e.getMessage()));
                 }
@@ -52,23 +53,43 @@ public final class CsvLoader {
         return new LoadResult(loaded, errors);
     }
 
-    public void checkHeader(String line) {
+    /** Проверяет заголовок и возвращает версию схемы файла (1, 2 или 3). */
+    public int checkHeader(String line) {
         String text = line.replace("\uFEFF", "").trim();
-        if (!CsvFormat.HEADER.equals(text)) {
-            throw new CsvLoadException(LoadError.ErrorCode.BAD_HEADER,
-                    "Ожидался заголовок: " + CsvFormat.HEADER);
+        for (int v = 1; v <= Batch.CURRENT_VERSION; v++) {
+            if (CsvFormat.headerFor(v).equals(text)) {
+                return v;
+            }
         }
+        throw new CsvLoadException(LoadError.ErrorCode.BAD_HEADER,
+                "Ожидался заголовок одной из версий, актуальный: " + CsvFormat.HEADER);
     }
 
-    /**
-     * Разбирает одну строку с данными в партию.
-     */
+    /** Разбирает строку, версия определяется по числу колонок (8 = v1, 9 = v2, 10 = v3). */
     public Batch parseLine(String line) {
         String[] p = CsvFormat.split(line);
-        if (p.length != CsvFormat.COLUMNS) {
-            throw new CsvLoadException(LoadError.ErrorCode.WRONG_FIELD_COUNT,
-                    "Нужно " + CsvFormat.COLUMNS + " полей, есть " + p.length);
+        for (int v = 1; v <= Batch.CURRENT_VERSION; v++) {
+            if (p.length == CsvFormat.columnsFor(v)) {
+                return parseFields(p, v);
+            }
         }
+        throw new CsvLoadException(LoadError.ErrorCode.WRONG_FIELD_COUNT,
+                "Нужно " + CsvFormat.COLUMNS_V1 + ".." + CsvFormat.COLUMNS + " полей, есть " + p.length);
+    }
+
+    /** Разбирает строку файла версии version: число колонок должно совпадать с заголовком. */
+    public Batch parseLine(String line, int version) {
+        String[] p = CsvFormat.split(line);
+        int expected = CsvFormat.columnsFor(version);
+        if (p.length != expected) {
+            throw new CsvLoadException(LoadError.ErrorCode.WRONG_FIELD_COUNT,
+                    "Нужно " + expected + " полей (версия " + version + "), есть " + p.length);
+        }
+        return parseFields(p, version);
+    }
+
+    /** Поля -> партия. Новые поля старых версий получают значения по умолчанию (миграция v1 -> v2 -> v3). */
+    private Batch parseFields(String[] p, int version) {
 
         String type = p[0].trim();
         int article = parseInt(p[1], "article");
@@ -76,12 +97,15 @@ public final class CsvLoader {
         int quantity = parseInt(p[3], "quantity");
         int cell = parseInt(p[4], "cell");
         String date = p[5].trim();
+        String changeDate = version >= 2 ? p[8].trim() : null;   // null -> Batch.DEFAULT_CHANGE_DATE
+        String note = version >= 3 ? p[9].trim() : null;         // null -> Batch.DEFAULT_NOTE
 
         if (CsvFormat.TYPE_ARCHIVED.equalsIgnoreCase(type)) {
-            return new ArchivedBatch(article, name, quantity, cell, date);
+            return new ArchivedBatch(article, name, quantity, cell, date, changeDate, note);
         }
         if (CsvFormat.TYPE_IMPORTED.equalsIgnoreCase(type)) {
-            return new ImportedBatch(article, name, quantity, cell, date, p[6].trim(), p[7].trim());
+            return new ImportedBatch(article, name, quantity, cell, date, changeDate, note,
+                    p[6].trim(), p[7].trim());
         }
         throw new CsvLoadException(LoadError.ErrorCode.UNKNOWN_TYPE,
                 "Неизвестный тип: '" + type + "' (нужно imported или archived)");
