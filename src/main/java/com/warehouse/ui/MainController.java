@@ -2,6 +2,7 @@ package com.warehouse.ui;
 
 import com.warehouse.io.LoadError;
 import com.warehouse.io.LoadResult;
+import com.warehouse.io.serialization.LoadedTable;
 import com.warehouse.io.serialization.Serializer;
 import com.warehouse.io.serialization.Serializers;
 import com.warehouse.model.ArchivedBatch;
@@ -9,7 +10,6 @@ import com.warehouse.model.Batch;
 import com.warehouse.model.Editable;
 import com.warehouse.model.ImportedBatch;
 import com.warehouse.service.BatchService;
-import com.warehouse.structure.HashTable;
 import com.warehouse.ui.task.ExportTask;
 import com.warehouse.ui.task.GenerateTask;
 import com.warehouse.ui.task.ImportTask;
@@ -31,8 +31,9 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.ResourceBundle;
 
 public class MainController implements Initializable {
@@ -45,6 +46,7 @@ public class MainController implements Initializable {
     @FXML private TableColumn<Batch, Integer> colQuantity;
     @FXML private TableColumn<Batch, Integer> colCell;
     @FXML private TableColumn<Batch, String> colDate;
+    @FXML private TableColumn<Batch, String> colChangeDate; // Новая колонка
     @FXML private TableColumn<Batch, String> colType;
 
     @FXML private Button btnAdd;
@@ -86,6 +88,7 @@ public class MainController implements Initializable {
                     : b instanceof ArchivedBatch ? "Архивная" : "?";
             return new SimpleStringProperty(t);
         });
+        colChangeDate.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getChangeDate())); // Привязка нового поля
 
         tableView.setItems(rows);
         btnEdit.setDisable(true);
@@ -255,14 +258,55 @@ public class MainController implements Initializable {
         if (selectedFile == null) return;
 
         Path path = selectedFile.toPath();
-        Serializer serializer = Serializers.forFile(path);
+        Serializer serializer = findSerializer(path);
+        if (serializer == null) return;
 
-        exportTask = new ExportTask(serializer, service.getTable(), path);
+        int targetVersion = askTargetVersion();
+        if (targetVersion < 0) return;                      // пользователь отказался
+
+        exportTask = new ExportTask(serializer, service.getTable(), path, targetVersion);
         exportTask.setOnSucceeded(e -> exportFinished(path));
         exportTask.setOnFailed(e -> taskFailed(exportTask));
         exportTask.setOnCancelled(e -> taskCancelled());
 
         startTask(exportTask, "Экспорт...");
+    }
+
+    /** Подбирает сериализатор по расширению файла. Если расширение неизвестно, сообщает об этом. */
+    private Serializer findSerializer(Path path) {
+        try {
+            return Serializers.forFile(path);
+        } catch (IllegalArgumentException e) {
+            error("Формат файла", e.getMessage());
+            return null;
+        }
+    }
+
+    /** Спрашивает версию схемы для сохранения. Для старой версии предупреждает о потере полей. Вернёт -1 при отказе. */
+    private int askTargetVersion() {
+        List<Integer> versions = new ArrayList<>();
+        for (int v = 1; v <= Batch.CURRENT_VERSION; v++) {
+            versions.add(v);
+        }
+
+        ChoiceDialog<Integer> dialog = new ChoiceDialog<>(Batch.CURRENT_VERSION, versions);
+        dialog.setTitle("Версия формата");
+        dialog.setHeaderText("Выберите версию схемы для сохранения");
+        dialog.setContentText("Версия (1 — старая, без даты изменения; " + Batch.CURRENT_VERSION + " — актуальная):");
+        Optional<Integer> chosen = dialog.showAndWait();
+        if (chosen.isEmpty()) return -1;
+
+        int version = chosen.get();
+        if (version < Batch.CURRENT_VERSION) {
+            Alert warning = new Alert(Alert.AlertType.CONFIRMATION,
+                    "В версии " + version + " нет полей, добавленных позже (например, «Дата изменения»). "
+                            + "Они не будут записаны в файл и при следующей загрузке получат значения по умолчанию. Продолжить?",
+                    ButtonType.YES, ButtonType.NO);
+            warning.setHeaderText("Сохранение в старую версию");
+            Optional<ButtonType> answer = warning.showAndWait();
+            if (answer.isEmpty() || answer.get() != ButtonType.YES) return -1;
+        }
+        return version;
     }
 
     @FXML
@@ -281,7 +325,8 @@ public class MainController implements Initializable {
         }
 
         Path path = selectedFile.toPath();
-        Serializer serializer = Serializers.forFile(path);
+        Serializer serializer = findSerializer(path);
+        if (serializer == null) return;
 
         importTask = new ImportTask(serializer, path);
         importTask.setOnSucceeded(e -> importFinished(path));
@@ -328,10 +373,26 @@ public class MainController implements Initializable {
     }
 
     private void importFinished(Path path) {
-        HashTable<Integer, Batch> loadedTable = importTask.getValue();
-        service.setStorage(loadedTable); // подменяем таблицу в сервисе
+        LoadedTable loaded = importTask.getValue();
+
+        if (loaded.isOldVersion()) {
+            // Файл старой версии: прочитан и уже приведён к актуальной в памяти, но применяем только с согласия пользователя
+            Alert ask = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Файл версии " + loaded.sourceVersion() + ". Мигрировать до " + Batch.CURRENT_VERSION + "?\n"
+                            + "Для новых полей будут подставлены значения по умолчанию.",
+                    ButtonType.YES, ButtonType.NO);
+            ask.setHeaderText("Файл старой версии");
+            Optional<ButtonType> answer = ask.showAndWait();
+            if (answer.isEmpty() || answer.get() != ButtonType.YES) {
+                endTask("Импорт отменён: миграция отклонена");
+                return;
+            }
+        }
+
+        service.setStorage(loaded.table());                  // подменяем таблицу в сервисе
         refresh("импорт " + path.getFileName());
-        endTask("Импортировано записей: " + loadedTable.size());
+        endTask("Импортировано записей: " + loaded.table().size()
+                + " (версия файла: v" + loaded.sourceVersion() + ")");
     }
 
     private void taskFailed(Task<?> task) {

@@ -3,11 +3,19 @@ package com.warehouse.io;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Описание формата CSV в одном месте. Им пользуются и CsvLoader, и CsvSaver.
+ * Первая строка - заголовок, дальше по строке на партию. Поле со знаком ; или кавычкой берётся в кавычки.
+ */
 public final class CsvFormat {
 
     public static final char DELIMITER = ';';
-    public static final String HEADER = "type;article;name;quantity;cell;arrivalDate;country;customsCode";
-    public static final int COLUMNS = 8;
+    // v1: 8 колонок. v2 = v1 + changeDate В КОНЦЕ, поэтому у v1 и v2 первые 8 колонок одинаковые.
+    public static final String HEADER_V1 = "type;article;name;quantity;cell;arrivalDate;country;customsCode";
+    public static final int COLUMNS_V1 = 8;
+
+    public static final String HEADER = HEADER_V1 + ";changeDate";
+    public static final int COLUMNS = 9;
 
     public static final String TYPE_IMPORTED = "imported";
     public static final String TYPE_ARCHIVED = "archived";

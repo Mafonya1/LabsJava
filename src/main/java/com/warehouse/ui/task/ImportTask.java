@@ -1,14 +1,13 @@
 package com.warehouse.ui.task;
 
+import com.warehouse.io.serialization.LoadedTable;
 import com.warehouse.io.serialization.Serializer;
-import com.warehouse.model.Batch;
-import com.warehouse.structure.HashTable;
 import javafx.concurrent.Task;
 
 import java.nio.file.Path;
 
-/** Фоновое чтение файла. В структуру данные кладёт контроллер после успешного завершения. */
-public class ImportTask extends Task<HashTable<Integer, Batch>> {
+/** Фоновое чтение файла. В сервис данные кладёт контроллер после успешного завершения (и ответа на вопрос о миграции). */
+public class ImportTask extends Task<LoadedTable> {
 
     private final Serializer serializer;
     private final Path file;
@@ -19,10 +18,10 @@ public class ImportTask extends Task<HashTable<Integer, Batch>> {
     }
 
     @Override
-    protected HashTable<Integer, Batch> call() throws Exception {
+    protected LoadedTable call() throws Exception {
         if (isCancelled()) {
-            return null;                 // пользователь нажал "Отмена"
+            return null;
         }
-        return serializer.load(file);
+        return serializer.loadWithVersion(file);
     }
 }

@@ -11,12 +11,21 @@ import java.util.Objects;
         @JsonSubTypes.Type(value = ImportedBatch.class, name = "imported"),
         @JsonSubTypes.Type(value = ArchivedBatch.class, name = "archived")
 })
-
 public abstract class Batch implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;
+
+    /**
+     * Актуальная версия схемы данных (одна на весь проект).
+     * v1: article, name, quantity, cell, arrivalDate.
+     * v2: + changeDate (дата изменения).
+     * Новая версия: увеличить число и добавить шаг миграции (JsonMigrations и readObject ниже).
+     */
     public static final int CURRENT_VERSION = 2;
+
+    /** Значение нового поля для записей из старых файлов (не null). */
+    public static final String DEFAULT_CHANGE_DATE = "Не изменялась";
 
     private final int article;
     private final String name;
@@ -32,42 +41,98 @@ public abstract class Batch implements Serializable {
         this.quantity = quantity;
         this.cell = cell;
         this.arrivalDate = arrivalDate == null ? "" : arrivalDate;
-        this.changeDate = (changeDate == null || changeDate.isBlank()) ? arrivalDate : changeDate;
+        this.changeDate = (changeDate == null || changeDate.isBlank()) ? DEFAULT_CHANGE_DATE : changeDate;
     }
 
-    // Конструктор для миграции со старой версии (v1 -> v2)
+    // Конструктор для данных версии v1 (поля changeDate нет)
     protected Batch(int article, String name, int quantity, int cell, String arrivalDate) {
-        this(article, name, quantity, cell, arrivalDate, arrivalDate);
+        this(article, name, quantity, cell, arrivalDate, DEFAULT_CHANGE_DATE);
     }
 
-    public int getArticle() {
-        return article;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public int getQuantity() {
-        return quantity;
-    }
-
-    public int getCell() {
-        return cell;
-    }
-
-    public String getArrivalDate() {
-        return arrivalDate;
-    }
-
-    public String getChangeDate() {
-        return changeDate;
-    }
+    public int getArticle() { return article; }
+    public String getName() { return name; }
+    public int getQuantity() { return quantity; }
+    public int getCell() { return cell; }
+    public String getArrivalDate() { return arrivalDate; }
+    public String getChangeDate() { return changeDate; }
 
     @Override
     public String toString() {
         return "Партия{артикул=%d, название='%s', количество=%d, ячейка=%d, дата='%s', изменено='%s'}"
                 .formatted(article, name, quantity, cell, arrivalDate, changeDate);
+    }
+
+    // ---------- бинарная сериализация с версией ----------
+
+    // Поля, которые попадают в бинарный поток. schemaVersion - заголовок версии (отдельного поля в классе нет).
+    @Serial
+    private static final ObjectStreamField[] serialPersistentFields = {
+            new ObjectStreamField("schemaVersion", int.class),
+            new ObjectStreamField("article", int.class),
+            new ObjectStreamField("name", String.class),
+            new ObjectStreamField("quantity", int.class),
+            new ObjectStreamField("cell", int.class),
+            new ObjectStreamField("arrivalDate", String.class),
+            new ObjectStreamField("changeDate", String.class)
+    };
+
+    // Версия, в которую сейчас сохраняем. Её выставляет BinaryBatchSerializer перед записью (отдельно для каждого потока).
+    public static final ThreadLocal<Integer> SERIALIZATION_VERSION =
+            ThreadLocal.withInitial(() -> CURRENT_VERSION);
+
+    @Serial
+    private void writeObject(ObjectOutputStream out) throws IOException {
+        int version = SERIALIZATION_VERSION.get();
+        ObjectOutputStream.PutField fields = out.putFields();
+        fields.put("schemaVersion", version);                // пишем ту версию, в которую сохраняем
+        fields.put("article", article);
+        fields.put("name", name);
+        fields.put("quantity", quantity);
+        fields.put("cell", cell);
+        fields.put("arrivalDate", arrivalDate);
+        if (version >= 2) {                                  // поле v2 пишем только для v2 и выше
+            fields.put("changeDate", changeDate);
+        }
+        out.writeFields();
+    }
+
+    @Serial
+    private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+        ObjectInputStream.GetField fields = in.readFields();
+        // В старом файле (v1) поля schemaVersion не было: get вернёт значение по умолчанию 1
+        int version = fields.get("schemaVersion", 1);
+
+        int readArticle = fields.get("article", 0);
+        String readName = (String) fields.get("name", "");
+        int readQuantity = fields.get("quantity", 0);
+        int readCell = fields.get("cell", 0);
+        String readArrivalDate = (String) fields.get("arrivalDate", "");
+
+        String readChangeDate = DEFAULT_CHANGE_DATE;         // миграция v1 -> v2: значение по умолчанию
+        if (version >= 2) {
+            String raw = (String) fields.get("changeDate", DEFAULT_CHANGE_DATE);
+            if (raw != null && !raw.isBlank()) {
+                readChangeDate = raw;
+            }
+        }
+
+        // Поля final, поэтому заполняем их через рефлексию
+        setFinalField("article", readArticle);
+        setFinalField("name", readName == null ? "" : readName);
+        setFinalField("quantity", readQuantity);
+        setFinalField("cell", readCell);
+        setFinalField("arrivalDate", readArrivalDate == null ? "" : readArrivalDate);
+        setFinalField("changeDate", readChangeDate);
+    }
+
+    private void setFinalField(String fieldName, Object value) throws IOException {
+        try {
+            var field = Batch.class.getDeclaredField(fieldName);
+            field.setAccessible(true);
+            field.set(this, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IOException("Ошибка десериализации поля " + fieldName, e);
+        }
     }
 
     @Override

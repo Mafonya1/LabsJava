@@ -3,16 +3,14 @@ package com.warehouse.io.serialization.envelopes;
 import com.warehouse.model.Batch;
 import com.warehouse.structure.HashTable;
 
+import java.io.Serial;
 import java.io.Serializable;
 
-/**
- * Обертка для BIN-файла: явная версия схемы + данные.
- * Нужна для симметрии с JSON и для будущих миграций.
- */
+/** Обёртка для BIN-файла: явная версия схемы + данные. */
 public class BinaryEnvelope implements Serializable {
-    private static final long serialVersionUID = 1L;
 
-    public static final int CURRENT_VERSION = 1;
+    @Serial
+    private static final long serialVersionUID = 1L;
 
     private final int schemaVersion;
     private final HashTable<Integer, Batch> table;

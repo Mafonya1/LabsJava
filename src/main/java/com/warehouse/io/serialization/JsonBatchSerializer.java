@@ -1,23 +1,27 @@
 package com.warehouse.io.serialization;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.warehouse.io.serialization.envelopes.JsonEnvelope;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.warehouse.model.Batch;
 import com.warehouse.structure.HashTable;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.List;
 
-public final class JsonBatchSerializer implements Serializer{
+/**
+ * JSON-файл: { "schema_version": N, "items": [ ... ] }.
+ * Читается в два шага: сначала дерево JSON, версия и миграция записей, потом превращение в объекты.
+ */
+public final class JsonBatchSerializer implements Serializer {
 
-    private final ObjectMapper mapper;
+    private static final String VERSION_FIELD = "schema_version";
+    private static final String ITEMS_FIELD = "items";
 
-    public JsonBatchSerializer() {
-        this.mapper = new ObjectMapper();
-        this.mapper.enable(SerializationFeature.INDENT_OUTPUT);
-    }
+    private final ObjectMapper mapper = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
 
     @Override
     public String format() {
@@ -25,31 +29,89 @@ public final class JsonBatchSerializer implements Serializer{
     }
 
     @Override
-    public void save(HashTable<Integer, Batch> table, Path file) throws IOException {
-        List<Batch> items = table.values();
-        JsonEnvelope envelope = new JsonEnvelope(JsonEnvelope.CURRENT_VERSION, items);
-        mapper.writerFor(JsonEnvelope.class)
-                .writeValue(file.toFile(), envelope);
+    public void save(HashTable<Integer, Batch> table, Path file, int targetVersion) throws IOException {
+        if (targetVersion < 1 || targetVersion > Batch.CURRENT_VERSION) {
+            throw new IllegalArgumentException("Неподдерживаемая версия для сохранения: " + targetVersion);
+        }
+        ObjectNode root = mapper.createObjectNode();
+        root.put(VERSION_FIELD, targetVersion);
+        ArrayNode items = root.putArray(ITEMS_FIELD);
+        for (Batch batch : table.values()) {          // values() возвращает копию, поэтому запись безопасна
+            ObjectNode record = mapper.valueToTree(batch);
+            JsonMigrations.downgrade(record, targetVersion);
+            items.add(record);
+        }
+        mapper.writeValue(file.toFile(), root);
     }
 
-
     @Override
-    public HashTable<Integer, Batch> load(Path file) throws IOException {
-        JsonEnvelope envelope;
-        try {
-            envelope = mapper.readValue(file.toFile(), JsonEnvelope.class);
-        } catch (IOException e) {
-            throw new IOException("Файл повреждён или не является JSON: " + e.getMessage(), e);
+    public LoadedTable loadWithVersion(Path file) throws IOException {
+        JsonNode root = readTree(file);
+
+        int version;
+        JsonNode items;
+        if (root.isArray()) {
+            // Файл, сохранённый до появления заголовка версии (лаба 3): просто список партий = версия 1
+            version = 1;
+            items = root;
+        } else if (root.isObject()) {
+            JsonNode versionNode = root.get(VERSION_FIELD);
+            if (versionNode == null || !versionNode.isInt()) {
+                throw new MigrationException(MigrationException.Code.BROKEN_FILE,
+                        "В файле нет числового поля " + VERSION_FIELD);
+            }
+            version = versionNode.asInt();
+            items = root.get(ITEMS_FIELD);
+            if (items == null || !items.isArray()) {
+                throw new MigrationException(MigrationException.Code.BROKEN_FILE,
+                        "В файле нет списка " + ITEMS_FIELD);
+            }
+        } else {
+            throw new MigrationException(MigrationException.Code.BROKEN_FILE,
+                    "Файл не похож на файл склада");
         }
-        if (envelope.schemaVersion() > JsonEnvelope.CURRENT_VERSION) {
-            throw new IOException("Файл создан более новой версией (v" + envelope.schemaVersion()
-                    + "), приложение поддерживает до v" + JsonEnvelope.CURRENT_VERSION);
+
+        if (version > Batch.CURRENT_VERSION) {
+            throw new MigrationException(MigrationException.Code.VERSION_TOO_NEW,
+                    "Файл создан более новой версией (v" + version
+                            + "), приложение поддерживает до v" + Batch.CURRENT_VERSION);
+        }
+        if (version < 1) {
+            throw new MigrationException(MigrationException.Code.BROKEN_FILE,
+                    "Некорректная версия в файле: " + version);
         }
 
         HashTable<Integer, Batch> table = new HashTable<>();
-        for (Batch batch : envelope.items()) {
-            table.put(batch.getArticle(), batch); // заново раскладываем по хэш-таблице
+        int number = 0;
+        for (JsonNode item : items) {
+            number++;
+            if (!item.isObject()) {
+                throw new MigrationException(MigrationException.Code.BAD_FIELD,
+                        "Запись №" + number + ": ожидался объект");
+            }
+            JsonMigrations.upgrade((ObjectNode) item, version);   // v1 -> ... -> актуальная
+            try {
+                Batch batch = mapper.treeToValue(item, Batch.class);
+                table.put(batch.getArticle(), batch);             // заново раскладываем по хеш-таблице
+            } catch (JsonProcessingException | IllegalArgumentException e) {
+                throw new MigrationException(MigrationException.Code.BAD_FIELD,
+                        "Запись №" + number + ": неверное значение поля (" + e.getMessage() + ")", e);
+            }
         }
-        return table;
+        return new LoadedTable(table, version);
+    }
+
+    private JsonNode readTree(Path file) throws IOException {
+        JsonNode root;
+        try {
+            root = mapper.readTree(file.toFile());
+        } catch (JsonProcessingException e) {
+            throw new MigrationException(MigrationException.Code.BROKEN_FILE,
+                    "Файл повреждён или не является JSON: " + e.getOriginalMessage(), e);
+        }
+        if (root == null || root.isMissingNode() || root.isNull()) {
+            throw new MigrationException(MigrationException.Code.BROKEN_FILE, "Файл пуст");
+        }
+        return root;
     }
 }
