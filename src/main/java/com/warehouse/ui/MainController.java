@@ -383,12 +383,17 @@ public class MainController implements Initializable {
 
     private void loadFinished() {
         LoadResult result = loadTask.getValue();
-        service.addAll(result.loaded());                  // кладём в таблицу уже в потоке JavaFX
-        refresh("загрузка файла");
-        endTask("Загружено записей: " + result.loaded().size());
-        if (result.hasErrors()) {
-            showErrors(result);
+        List<Batch> accepted = new ArrayList<>();
+        List<LoadError> errors = new ArrayList<>(result.errors());
+        for (Batch b : result.loaded()) {
+            List<String> problems = service.validateBatch(b);
+            if (problems.isEmpty()) accepted.add(b);
+            else errors.add(new LoadError(-1, b.toString(), LoadError.ErrorCode.BAD_FIELD, String.join("; ", problems)));
         }
+        service.addAll(accepted);
+        refresh("загрузка файла");
+        endTask("Загружено записей: " + accepted.size());
+        if (!errors.isEmpty()) showErrors(new LoadResult(accepted, errors));
     }
 
     private void generateFinished() {
@@ -405,17 +410,7 @@ public class MainController implements Initializable {
     private void importFinished(Path path) {
         LoadedTable loaded = importTask.getValue();
 
-        String validationError = validateImportedData(loaded);
-
-        if (validationError != null) {
-            endTask("Ошибка импорта");
-            error("Некорректные данные",
-                    "Импорт отменён. Обнаружены ошибки:\n" + validationError);
-            return;
-        }
-
         if (loaded.isOldVersion()) {
-            // Файл старой версии: прочитан и уже приведён к актуальной в памяти, но применяем только с согласия пользователя
             Alert ask = new Alert(Alert.AlertType.CONFIRMATION,
                     "Файл версии " + loaded.sourceVersion() + ". Мигрировать до " + Batch.CURRENT_VERSION + "?\n"
                             + "Миграция по шагам: " + migrationPath(loaded.sourceVersion()) + ".\n"
@@ -423,53 +418,24 @@ public class MainController implements Initializable {
                     ButtonType.YES, ButtonType.NO);
             ask.setHeaderText("Файл старой версии");
             Optional<ButtonType> answer = ask.showAndWait();
+
             if (answer.isEmpty() || answer.get() != ButtonType.YES) {
                 endTask("Импорт отменён: миграция отклонена");
                 return;
             }
         }
 
+        LoadResult validation = service.setStorageValidated(loaded.table());
 
-        service.setStorage(loaded.table());                  // подменяем таблицу в сервисе
+        if (validation.hasErrors()) {
+            endTask("Ошибка импорта");
+            showErrors(validation);
+            return;
+        }
+
         refresh("импорт " + path.getFileName());
         endTask("Импортировано записей: " + loaded.table().size()
                 + " (версия файла: v" + loaded.sourceVersion() + ")");
-    }
-
-    private String validateImportedData(LoadedTable loaded) {
-        List<String> errors = new ArrayList<>();
-
-        for (Batch batch : loaded.table().values()) {
-            List<String> batchErrors = new ArrayList<>();
-
-            if (batch instanceof ImportedBatch imported) {
-                // Для импортной партии используем уже существующую проверку
-                batchErrors.addAll(imported.validate());
-            } else if (batch instanceof ArchivedBatch) {
-                // Для архивной партии проверяем общие поля вручную
-                if (batch.getArticle() <= 0)
-                    batchErrors.add("Артикул должен быть > 0");
-
-                if (batch.getName().isBlank())
-                    batchErrors.add("Название не может быть пустым");
-
-                if (batch.getQuantity() < 0)
-                    batchErrors.add("Количество не может быть отрицательным");
-
-                if (batch.getCell() <= 0)
-                    batchErrors.add("Ячейка должна быть > 0");
-
-                if (batch.getArrivalDate().isBlank())
-                    batchErrors.add("Дата завоза обязательна");
-            }
-
-            if (!batchErrors.isEmpty()) {
-                errors.add("Партия с артикулом " + batch.getArticle()
-                        + ": " + String.join(", ", batchErrors));
-            }
-        }
-
-        return errors.isEmpty() ? null : String.join("\n", errors);
     }
 
     private void taskFailed(Task<?> task) {
@@ -539,7 +505,7 @@ public class MainController implements Initializable {
                     .append(e.message()).append("\n");
         }
         Alert a = new Alert(Alert.AlertType.WARNING, sb.toString(), ButtonType.OK);
-        a.setHeaderText("Ошибки загрузки CSV");
+        a.setHeaderText("Ошибки загрузки данных");
         a.showAndWait();
     }
 

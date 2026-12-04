@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.io.Serial;
+import java.util.List;
 
 public class ArchivedBatch extends Batch {
 
@@ -43,5 +44,9 @@ public class ArchivedBatch extends Batch {
     @Override
     public int hashCode() {
         return super.hashCode();
+    }
+
+    public List<String> validate() {
+        return validateFields();
     }
 }

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
 import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
@@ -57,6 +59,16 @@ public abstract class Batch implements Serializable {
     // Конструктор для данных версии v1 (поля changeDate нет)
     protected Batch(int article, String name, int quantity, int cell, String arrivalDate) {
         this(article, name, quantity, cell, arrivalDate, DEFAULT_CHANGE_DATE);
+    }
+
+    public List<String> validateFields() {
+        List<String> errors = new ArrayList<>();
+        if (article <= 0) errors.add("Артикул должен быть > 0");
+        if (name.isBlank()) errors.add("Название не может быть пустым");
+        if (quantity < 0) errors.add("Количество не может быть отрицательным");
+        if (cell <= 0) errors.add("Ячейка должна быть > 0");
+        if (arrivalDate.isBlank()) errors.add("Дата завоза обязательна");
+        return errors;
     }
 
     public int getArticle() { return article; }
