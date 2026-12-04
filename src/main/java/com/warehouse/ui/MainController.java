@@ -31,7 +31,6 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.ResourceBundle;
 
@@ -255,9 +254,21 @@ public class MainController implements Initializable {
         if (selectedFile == null) return;
 
         Path path = selectedFile.toPath();
-        Serializer serializer = Serializers.forFile(path);
+        Serializer serializer;
 
-        exportTask = new ExportTask(serializer, service.getTable(), path);
+        try {
+            serializer = Serializers.forFile(path);
+        } catch (IllegalArgumentException e) {
+            error("Экспорт", e.getMessage());
+            return;
+        }
+
+        HashTable<Integer, Batch> snapshot = new HashTable<>();
+        for (Batch b : service.findAll()) {
+            snapshot.put(b.getArticle(), b);
+        }
+
+        exportTask = new ExportTask(serializer, snapshot, path);
         exportTask.setOnSucceeded(e -> exportFinished(path));
         exportTask.setOnFailed(e -> taskFailed(exportTask));
         exportTask.setOnCancelled(e -> taskCancelled());
@@ -281,7 +292,13 @@ public class MainController implements Initializable {
         }
 
         Path path = selectedFile.toPath();
-        Serializer serializer = Serializers.forFile(path);
+        Serializer serializer;
+        try {
+            serializer = Serializers.forFile(path);
+        } catch (IllegalArgumentException e) {
+            error("Импорт", e.getMessage());
+            return;
+        }
 
         importTask = new ImportTask(serializer, path);
         importTask.setOnSucceeded(e -> importFinished(path));
@@ -336,7 +353,9 @@ public class MainController implements Initializable {
 
     private void taskFailed(Task<?> task) {
         endTask("Ошибка");
-        error("Ошибка", task.getException().getMessage());
+        Throwable ex = task.getException();
+        String msg = (ex == null || ex.getMessage() == null) ? "Неизвестная ошибка" : ex.getMessage();
+        error("Ошибка", msg);
     }
 
     private void taskCancelled() {

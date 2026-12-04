@@ -4,6 +4,7 @@ import com.warehouse.io.serialization.BinaryBatchSerializer;
 import com.warehouse.io.serialization.JsonBatchSerializer;
 import com.warehouse.io.serialization.Serializer;
 import com.warehouse.io.serialization.Serializers;
+import com.warehouse.io.serialization.envelopes.BinaryEnvelope;
 import com.warehouse.model.ArchivedBatch;
 import com.warehouse.model.Batch;
 import com.warehouse.model.ImportedBatch;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.ObjectOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -109,14 +111,14 @@ class SerializationTest {
     }
 
     @Test
-    @DisplayName("BIN: проверка чтения файла с текущей версией (roundtrip)")
+    @DisplayName("BIN: файл из будущего (schemaVersion > текущей) отклоняется")
     void binaryFutureVersion_throws() throws IOException {
         Path file = tmp.resolve("future.bin");
-        try (var out = new java.io.ObjectOutputStream(Files.newOutputStream(file))) {
-            new BinaryBatchSerializer().save(sample(), file);
-            HashTable<Integer, Batch> loaded = new BinaryBatchSerializer().load(file);
-            assertEquals(sample(), loaded);
+        var bad = new com.warehouse.io.serialization.envelopes.BinaryEnvelope(999, sample());
+        try (var out = new ObjectOutputStream(Files.newOutputStream(file))) {
+            out.writeObject(bad);
         }
+        assertThrows(IOException.class, () -> new BinaryBatchSerializer().load(file));
     }
 
     @Test
