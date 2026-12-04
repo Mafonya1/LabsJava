@@ -52,7 +52,6 @@ public final class BatchService {
         } 
         List<String> errors = e.validate();
         if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
-        // put заменил бы существующую партию (даже архивную), поэтому сначала проверяем
         if (store.get(b.getArticle()) != null) {
             throw new IllegalArgumentException("Партия с артикулом " + b.getArticle() + " уже существует");
         }

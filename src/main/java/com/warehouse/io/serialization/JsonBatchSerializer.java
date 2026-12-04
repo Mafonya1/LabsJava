@@ -96,6 +96,12 @@ public final class JsonBatchSerializer implements Serializer {
             }
             try {
                 Batch batch = mapper.treeToValue(item, Batch.class);
+                if (table.get(batch.getArticle()) != null) {
+                    throw new IllegalArgumentException(
+                            "В файле найдены партии с одинаковым артикулом: "
+                                    + batch.getArticle()
+                    );
+                }
                 table.put(batch.getArticle(), batch);             // заново раскладываем по хеш-таблице
             } catch (JsonProcessingException | IllegalArgumentException e) {
                 throw new MigrationException(MigrationException.Code.BAD_FIELD,
