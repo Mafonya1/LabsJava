@@ -17,12 +17,10 @@ public abstract class Batch implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
-     * Актуальная версия схемы данных (одна на весь проект).
      * v1: article, name, quantity, cell, arrivalDate.
      * v2: + changeDate (дата изменения).
      * v3: + note (заметка).
-     * Новая версия: увеличить число и добавить шаг миграции (JsonMigrations и readObject ниже).
-     */
+     * */
     public static final int CURRENT_VERSION = 3;
 
     /** Значение нового поля для записей из старых файлов (не null). */
@@ -77,7 +75,7 @@ public abstract class Batch implements Serializable {
 
     // ---------- бинарная сериализация с версией ----------
 
-    // Поля, которые попадают в бинарный поток. schemaVersion - заголовок версии (отдельного поля в классе нет).
+    // Поля, которые попадают в бинарный поток. schemaVersion - заголовок версии
     @Serial
     private static final ObjectStreamField[] serialPersistentFields = {
             new ObjectStreamField("schemaVersion", int.class),
@@ -90,7 +88,7 @@ public abstract class Batch implements Serializable {
             new ObjectStreamField("note", String.class)
     };
 
-    // Версия, в которую сейчас сохраняем. Её выставляет BinaryBatchSerializer перед записью (отдельно для каждого потока).
+    // Версия, в которую сейчас сохраняем. Её выставляет BinaryBatchSerializer
     public static final ThreadLocal<Integer> SERIALIZATION_VERSION =
             ThreadLocal.withInitial(() -> CURRENT_VERSION);
 

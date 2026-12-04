@@ -9,7 +9,7 @@ public class ArchivedBatch extends Batch {
 
     // Зафиксирован явно (значение как у этого класса в лабе 3), чтобы старые .bin оставались читаемыми
     @Serial
-    private static final long serialVersionUID = 7314683475770400076L;
+    private static final long serialVersionUID = 1L;
 
     /** Основной конструктор (v3), он же для Jackson: ровно один @JsonCreator на класс. */
     @JsonCreator

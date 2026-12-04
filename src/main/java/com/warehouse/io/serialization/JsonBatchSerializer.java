@@ -36,7 +36,7 @@ public final class JsonBatchSerializer implements Serializer {
         ObjectNode root = mapper.createObjectNode();
         root.put(VERSION_FIELD, targetVersion);
         ArrayNode items = root.putArray(ITEMS_FIELD);
-        for (Batch batch : table.values()) {          // values() возвращает копию, поэтому запись безопасна
+        for (Batch batch : table.values()) {
             ObjectNode record = mapper.valueToTree(batch);
             JsonMigrations.downgrade(record, targetVersion);
             items.add(record);
@@ -51,7 +51,7 @@ public final class JsonBatchSerializer implements Serializer {
         int version;
         JsonNode items;
         if (root.isArray()) {
-            // Файл, сохранённый до появления заголовка версии (лаба 3): просто список партий = версия 1
+            // Файл, сохранённый до появления заголовка версии
             version = 1;
             items = root;
         } else if (root.isObject()) {

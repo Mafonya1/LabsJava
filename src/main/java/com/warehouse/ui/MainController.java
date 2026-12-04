@@ -246,7 +246,6 @@ public class MainController implements Initializable {
         startTask(generateTask, "Генерация...");
     }
 
-
     @FXML
     private void handleExport() {
         FileChooser chooser = new FileChooser();
@@ -272,6 +271,34 @@ public class MainController implements Initializable {
         exportTask.setOnCancelled(e -> taskCancelled());
 
         startTask(exportTask, "Экспорт...");
+    }
+
+
+    @FXML
+    private void handleImport() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Импорт данных склада");
+        chooser.getExtensionFilters().addAll(
+                new FileChooser.ExtensionFilter("Все поддерживаемые (*.json, *.bin)", "*.json", "*.bin"),
+                new FileChooser.ExtensionFilter("JSON файлы (*.json)", "*.json"),
+                new FileChooser.ExtensionFilter("Бинарные файлы (*.bin)", "*.bin")
+        );
+
+        File selectedFile = chooser.showOpenDialog(window());
+        if (selectedFile == null) {
+            return;
+        }
+
+        Path path = selectedFile.toPath();
+        Serializer serializer = findSerializer(path);
+        if (serializer == null) return;
+
+        importTask = new ImportTask(serializer, path);
+        importTask.setOnSucceeded(e -> importFinished(path));
+        importTask.setOnFailed(e -> taskFailed(importTask));
+        importTask.setOnCancelled(e -> taskCancelled());
+
+        startTask(importTask, "Импорт...");
     }
 
     /** Подбирает сериализатор по расширению файла. Если расширение неизвестно, сообщает об этом. */
@@ -327,32 +354,6 @@ public class MainController implements Initializable {
         return String.join(", ", lost);
     }
 
-    @FXML
-    private void handleImport() {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Импорт данных склада");
-        chooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("Все поддерживаемые (*.json, *.bin)", "*.json", "*.bin"),
-                new FileChooser.ExtensionFilter("JSON файлы (*.json)", "*.json"),
-                new FileChooser.ExtensionFilter("Бинарные файлы (*.bin)", "*.bin")
-        );
-
-        File selectedFile = chooser.showOpenDialog(window());
-        if (selectedFile == null) {
-            return;
-        }
-
-        Path path = selectedFile.toPath();
-        Serializer serializer = findSerializer(path);
-        if (serializer == null) return;
-
-        importTask = new ImportTask(serializer, path);
-        importTask.setOnSucceeded(e -> importFinished(path));
-        importTask.setOnFailed(e -> taskFailed(importTask));
-        importTask.setOnCancelled(e -> taskCancelled());
-
-        startTask(importTask, "Импорт...");
-    }
     @FXML
     private void handleCancel() {
         if (loadTask != null) {

@@ -24,7 +24,7 @@ public final class JsonMigrations {
                 default -> throw new IllegalStateException("Нет шага миграции с версии " + v);
             }
         }
-        // После миграции проверяем, что новые поля заполнены правильно (даже если файл уже актуальной версии)
+        // После миграции проверяем, что новые поля заполнены правильно
         checkText(record, "changeDate");
         checkText(record, "note");
     }
