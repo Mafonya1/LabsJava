@@ -226,7 +226,7 @@ public class MainController implements Initializable {
         }
 
         loadTask = new LoadTask(f.toPath());
-        loadTask.setOnSucceeded(e -> loadFinished());     // когда задача закончится - вызвать loadFinished()
+        loadTask.setOnSucceeded(e -> loadFinished());
         loadTask.setOnFailed(e -> taskFailed(loadTask));
         loadTask.setOnCancelled(e -> taskCancelled());
         startTask(loadTask, "Загрузка файла...");
@@ -405,6 +405,15 @@ public class MainController implements Initializable {
     private void importFinished(Path path) {
         LoadedTable loaded = importTask.getValue();
 
+        String validationError = validateImportedData(loaded);
+
+        if (validationError != null) {
+            endTask("Ошибка импорта");
+            error("Некорректные данные",
+                    "Импорт отменён. Обнаружены ошибки:\n" + validationError);
+            return;
+        }
+
         if (loaded.isOldVersion()) {
             // Файл старой версии: прочитан и уже приведён к актуальной в памяти, но применяем только с согласия пользователя
             Alert ask = new Alert(Alert.AlertType.CONFIRMATION,
@@ -420,10 +429,47 @@ public class MainController implements Initializable {
             }
         }
 
+
         service.setStorage(loaded.table());                  // подменяем таблицу в сервисе
         refresh("импорт " + path.getFileName());
         endTask("Импортировано записей: " + loaded.table().size()
                 + " (версия файла: v" + loaded.sourceVersion() + ")");
+    }
+
+    private String validateImportedData(LoadedTable loaded) {
+        List<String> errors = new ArrayList<>();
+
+        for (Batch batch : loaded.table().values()) {
+            List<String> batchErrors = new ArrayList<>();
+
+            if (batch instanceof ImportedBatch imported) {
+                // Для импортной партии используем уже существующую проверку
+                batchErrors.addAll(imported.validate());
+            } else if (batch instanceof ArchivedBatch) {
+                // Для архивной партии проверяем общие поля вручную
+                if (batch.getArticle() <= 0)
+                    batchErrors.add("Артикул должен быть > 0");
+
+                if (batch.getName().isBlank())
+                    batchErrors.add("Название не может быть пустым");
+
+                if (batch.getQuantity() < 0)
+                    batchErrors.add("Количество не может быть отрицательным");
+
+                if (batch.getCell() <= 0)
+                    batchErrors.add("Ячейка должна быть > 0");
+
+                if (batch.getArrivalDate().isBlank())
+                    batchErrors.add("Дата завоза обязательна");
+            }
+
+            if (!batchErrors.isEmpty()) {
+                errors.add("Партия с артикулом " + batch.getArticle()
+                        + ": " + String.join(", ", batchErrors));
+            }
+        }
+
+        return errors.isEmpty() ? null : String.join("\n", errors);
     }
 
     private void taskFailed(Task<?> task) {
