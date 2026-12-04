@@ -31,6 +31,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.ResourceBundle;
 
@@ -325,11 +326,21 @@ public class MainController implements Initializable {
 
     private void loadFinished() {
         LoadResult result = loadTask.getValue();
-        service.addAll(result.loaded());                  // кладём в таблицу уже в потоке JavaFX
+
+        List<Batch> accepted = new ArrayList<>();
+        List<LoadError> errors = new ArrayList<>(result.errors());
+        for (Batch b : result.loaded()) {
+            List<String> problems = service.validateBatch(b);
+            if (problems.isEmpty()) accepted.add(b);
+            else errors.add(new LoadError(-1, b.toString(), LoadError.ErrorCode.BAD_FIELD, String.join("; ", problems)));
+        }
+
+        service.addAll(accepted); // добавляем только валидные
         refresh("загрузка файла");
-        endTask("Загружено записей: " + result.loaded().size());
-        if (result.hasErrors()) {
-            showErrors(result);
+        endTask("Загружено записей: " + accepted.size());
+
+        if (!errors.isEmpty()) {
+            showErrors(new LoadResult(accepted, errors));
         }
     }
 
@@ -346,7 +357,14 @@ public class MainController implements Initializable {
 
     private void importFinished(Path path) {
         HashTable<Integer, Batch> loadedTable = importTask.getValue();
-        service.setStorage(loadedTable); // подменяем таблицу в сервисе
+
+        LoadResult validation = service.setStorageValidated(loadedTable);
+        if (validation.hasErrors()) {
+            showErrors(validation);
+            endTask("Импорт отменён: невалидные данные");
+            return;
+        }
+
         refresh("импорт " + path.getFileName());
         endTask("Импортировано записей: " + loadedTable.size());
     }
@@ -369,6 +387,7 @@ public class MainController implements Initializable {
         btnImport.setDisable(true);
         btnCancel.setDisable(false);
         lblStatus.setText(text);
+        progressBar.progressProperty().bind(task.progressProperty()); // полоска следует за задачей
         progressBar.progressProperty().bind(task.progressProperty()); // полоска следует за задачей
 
         Thread thread = new Thread(task);
@@ -418,7 +437,7 @@ public class MainController implements Initializable {
                     .append(e.message()).append("\n");
         }
         Alert a = new Alert(Alert.AlertType.WARNING, sb.toString(), ButtonType.OK);
-        a.setHeaderText("Ошибки загрузки CSV");
+        a.setHeaderText("Ошибки загрузки данных");
         a.showAndWait();
     }
 

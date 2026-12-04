@@ -2,6 +2,7 @@ package com.warehouse.service;
 
 import com.warehouse.io.CsvLoader;
 import com.warehouse.io.CsvSaver;
+import com.warehouse.io.LoadError;
 import com.warehouse.io.LoadResult;
 import com.warehouse.model.Batch;
 import com.warehouse.model.Editable;
@@ -29,10 +30,49 @@ public final class BatchService {
         this.store = (loadedStorage != null) ? loadedStorage : new HashTable<>();
     }
 
+    /**
+     * Заменяет таблицу на загруженную, но только если все записи валидны.
+     * Возвращает ошибки; если они есть — таблица не заменяется.
+     */
+    public LoadResult setStorageValidated(HashTable<Integer, Batch> loadedStorage) {
+        if (loadedStorage == null) {
+            this.store = new HashTable<>();
+            return new LoadResult(List.of(), List.of());
+        }
+
+        List<Batch> valid = new ArrayList<>();
+        List<LoadError> errors = new ArrayList<>();
+        for (Batch b : loadedStorage.values()) {
+            List<String> problems = validateBatch(b);
+            if (problems.isEmpty()) {
+                valid.add(b);
+            } else {
+                errors.add(new LoadError(-1, b.toString(),
+                        LoadError.ErrorCode.BAD_FIELD, String.join("; ", problems)));
+            }
+        }
+
+        if (errors.isEmpty()) {
+            this.store = loadedStorage;          // всё валидно — заменяем
+        }
+        return new LoadResult(valid, errors);    // при ошибках store не тронут
+    }
+
     public LoadResult load(Path file) {
         LoadResult result = loader.load(file);
-        addAll(result.loaded());
-        return result;
+        List<Batch> accepted = new ArrayList<>();
+        List<LoadError> errors = new ArrayList<>(result.errors());
+        for (Batch b : result.loaded()) {
+            List<String> problems = validateBatch(b);
+            if (problems.isEmpty()) {
+                accepted.add(b);
+            } else {
+                errors.add(new LoadError(-1, b.toString(),
+                        LoadError.ErrorCode.BAD_FIELD, String.join("; ", problems)));
+            }
+        }
+        addAll(accepted);
+        return new LoadResult(accepted, errors);
     }
 
     /** Кладёт в таблицу пачку партий (из файла или сгенерированных). */
@@ -85,4 +125,14 @@ public final class BatchService {
     }
 
     public HashTable<Integer, Batch> getTable() { return store; }
+
+    public List<String> validateBatch(Batch b) {
+        if (b instanceof com.warehouse.model.Editable e) {
+            return e.validate();
+        }
+        if (b instanceof com.warehouse.model.ArchivedBatch ab) {
+            return ab.validate();          // метод нужно добавить в ArchivedBatch (см. ниже)
+        }
+        return List.of();
+    }
 }
