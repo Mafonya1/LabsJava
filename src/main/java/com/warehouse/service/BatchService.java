@@ -25,10 +25,6 @@ public final class BatchService {
     private final CsvLoader loader = new CsvLoader();
     private final CsvSaver saver = new CsvSaver();
 
-    public HashTable<Integer, Batch> getStorage() {
-        return store;
-    }
-
     //Заменяет текущую таблицу на загруженную из файла
     public void setStorage(HashTable<Integer, Batch> loadedStorage) {
         this.store = (loadedStorage != null) ? loadedStorage : new HashTable<>();
@@ -47,8 +43,8 @@ public final class BatchService {
         }
     }
 
-    public void save(Path file) throws IOException {
-        saver.save(findAll(), file);
+    public void save(Path file, int targetVersion) throws IOException {
+        saver.save(findAll(), file, targetVersion);
     }
 
     public void add(Batch b) {

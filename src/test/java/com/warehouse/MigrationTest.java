@@ -309,8 +309,8 @@ class MigrationTest {
     // ===================== CSV =====================
 
     @Test
-    @DisplayName("CSV: roundtrip актуальной версии сохраняет все колонки, включая дату изменения")
-    void csv_v2_roundtrip_keeps_all_columns() throws IOException {
+    @DisplayName("CSV: roundtrip актуальной версии сохраняет все колонки")
+    void csv_v3_roundtrip_keeps_all_columns() throws IOException {
         Path file = tmp.resolve("v2.csv");
         List<Batch> original = List.of(
                 new ImportedBatch(1, "Болт", 10, 5, "01.01.2026", "05.03.2026", "Китай", "CN-1"),
@@ -327,9 +327,11 @@ class MigrationTest {
     @DisplayName("CSV: файл версии 1 (8 колонок) загружается, дата изменения по умолчанию")
     void csv_v1_file_gets_default_change_date() throws IOException {
         Path file = tmp.resolve("v1.csv");
-        Files.writeString(file, "type;article;name;quantity;cell;arrivalDate;country;customsCode\n"
-                + "imported;1;Болт;10;5;01.01.2026;Китай;CN-1\n"
-                + "archived;2;Гайка;20;6;02.01.2026;;\n");
+        Files.writeString(file, """
+                type;article;name;quantity;cell;arrivalDate;country;customsCode
+                imported;1;Болт;10;5;01.01.2026;Китай;CN-1
+                archived;2;Гайка;20;6;02.01.2026;;
+                """);
 
         LoadResult result = new CsvLoader().load(file);
 
@@ -583,7 +585,7 @@ class MigrationTest {
         Path file = tmp.resolve("v2.csv");
         new CsvSaver().save(List.copyOf(sampleV3().values()), file, 2);
 
-        assertEquals(CsvFormat.HEADER_V2, Files.readAllLines(file).get(0));
+        assertEquals(CsvFormat.HEADER_V2, Files.readAllLines(file).getFirst());
         LoadResult result = new CsvLoader().load(file);
 
         assertTrue(result.errors().isEmpty());
@@ -603,5 +605,33 @@ class MigrationTest {
 
         assertEquals("Хрупкое", service.find(1).getNote());
         assertNotEquals(Batch.DEFAULT_CHANGE_DATE, service.find(1).getChangeDate());
+    }
+
+    @Test
+    @DisplayName("JSON: roundtrip сохраняет непустые changeDate и note")
+    void json_roundtrip_keeps_non_default_new_fields() throws IOException {
+        Path file = tmp.resolve("full.json");
+        HashTable<Integer, Batch> original = new HashTable<>();
+        original.put(1, new ImportedBatch(1, "Болт", 10, 5, "01.01.2026",
+                "05.03.2026", "Хрупкое", "Китай", "CN-1"));
+
+        JsonBatchSerializer s = new JsonBatchSerializer();
+        s.save(original, file);
+
+        assertEquals(original, s.load(file));
+    }
+
+    @Test
+    @DisplayName("BIN: roundtrip сохраняет непустые changeDate и note")
+    void bin_roundtrip_keeps_non_default_new_fields() throws IOException {
+        Path file = tmp.resolve("full.bin");
+        HashTable<Integer, Batch> original = new HashTable<>();
+        original.put(1, new ImportedBatch(1, "Болт", 10, 5, "01.01.2026",
+                "05.03.2026", "Хрупкое", "Китай", "CN-1"));
+
+        BinaryBatchSerializer s = new BinaryBatchSerializer();
+        s.save(original, file);
+
+        assertEquals(original, s.load(file));
     }
 }

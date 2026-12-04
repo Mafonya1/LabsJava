@@ -21,9 +21,7 @@ public class BatchDialogController {
             tfQuantity.setText(String.valueOf(existing.getQuantity()));
             tfCell.setText(String.valueOf(existing.getCell()));
             tfDate.setText(existing.getArrivalDate());
-            if (!Batch.DEFAULT_NOTE.equals(existing.getNote())) {
-                tfNote.setText(existing.getNote());
-            }
+            tfNote.setText(existing.getNote());
             if (existing instanceof ImportedBatch ib) {
                 tfCountry.setText(ib.getCountry());
                 tfCustomsCode.setText(ib.getCustomsCode());

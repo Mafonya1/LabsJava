@@ -126,4 +126,18 @@ class SerializationTest {
         assertInstanceOf(JsonBatchSerializer.class, Serializers.forFile(Path.of("x.JSON")));
         assertInstanceOf(BinaryBatchSerializer.class, Serializers.forFile(Path.of("x.DAT")));
     }
+
+    @Test
+    @DisplayName("JSON: roundtrip сохраняет непустые changeDate и note")
+    void json_roundtrip_keeps_new_fields() throws IOException {
+        Path file = tmp.resolve("full.json");
+        HashTable<Integer, Batch> original = new HashTable<>();
+        original.put(1, new ImportedBatch(1, "Болт", 10, 5, "01.01.2026",
+                "05.03.2026", "Хрупкое", "Китай", "CN-1"));
+
+        JsonBatchSerializer s = new JsonBatchSerializer();
+        s.save(original, file);
+
+        assertEquals(original, s.load(file));
+    }
 }

@@ -10,6 +10,7 @@ import com.warehouse.model.Batch;
 import com.warehouse.model.Editable;
 import com.warehouse.model.ImportedBatch;
 import com.warehouse.service.BatchService;
+import com.warehouse.structure.HashTable;
 import com.warehouse.ui.task.ExportTask;
 import com.warehouse.ui.task.GenerateTask;
 import com.warehouse.ui.task.ImportTask;
@@ -111,11 +112,13 @@ public class MainController implements Initializable {
 
     private void tryLoadDefaultFile() {
         Path p = Path.of("batches.csv");
-        if (java.nio.file.Files.exists(p)) {
-            LoadResult r = service.load(p);
-            refresh("загрузка batches.csv");
-            if (r.hasErrors()) showErrors(r);
-        }
+        if (!java.nio.file.Files.exists(p)) return;
+
+        loadTask = new LoadTask(p);
+        loadTask.setOnSucceeded(e -> loadFinished());
+        loadTask.setOnFailed(e -> taskFailed(loadTask));
+        loadTask.setOnCancelled(e -> taskCancelled());
+        startTask(loadTask, "Загрузка batches.csv...");
     }
 
     /** Обновляет таблицу на экране и перерисовывает хеш-таблицу */
@@ -197,12 +200,16 @@ public class MainController implements Initializable {
         fc.setTitle("Сохранить CSV");
         fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
         File f = fc.showSaveDialog(window());
-        if (f != null) {
-            try {
-                service.save(f.toPath());
-            } catch (IOException e) {
-                error("Ошибка сохранения", e.getMessage());
-            }
+        if (f == null) return;
+
+        int targetVersion = askTargetVersion();
+        if (targetVersion < 0) return;
+
+        try {
+            service.save(f.toPath(), targetVersion);
+            lblStatus.setText("Сохранено в CSV (версия схемы: v" + targetVersion + ")");
+        } catch (IOException e) {
+            error("Ошибка сохранения", e.getMessage());
         }
     }
 
@@ -265,7 +272,11 @@ public class MainController implements Initializable {
         int targetVersion = askTargetVersion();
         if (targetVersion < 0) return;                      // пользователь отказался
 
-        exportTask = new ExportTask(serializer, service.getTable(), path, targetVersion);
+        HashTable<Integer, Batch> snapshot = new HashTable<>();
+        for (Batch b : service.findAll()) {
+            snapshot.put(b.getArticle(), b);
+        }
+        exportTask = new ExportTask(serializer, snapshot, path, targetVersion);
         exportTask.setOnSucceeded(e -> exportFinished(path, targetVersion));
         exportTask.setOnFailed(e -> taskFailed(exportTask));
         exportTask.setOnCancelled(e -> taskCancelled());
@@ -417,7 +428,9 @@ public class MainController implements Initializable {
 
     private void taskFailed(Task<?> task) {
         endTask("Ошибка");
-        error("Ошибка", task.getException().getMessage());
+        Throwable ex = task.getException();
+        String msg = (ex == null || ex.getMessage() == null) ? "Неизвестная ошибка" : ex.getMessage();
+        error("Ошибка", msg);
     }
 
     private void taskCancelled() {
