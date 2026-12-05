@@ -25,15 +25,7 @@ public final class BatchService {
         return store;
     }
 
-    //Заменяет текущую таблицу на загруженную из файла
-    public void setStorage(HashTable<Integer, Batch> loadedStorage) {
-        this.store = (loadedStorage != null) ? loadedStorage : new HashTable<>();
-    }
-
-    /**
-     * Заменяет таблицу на загруженную, но только если все записи валидны.
-     * Возвращает ошибки; если они есть — таблица не заменяется.
-     */
+    //Заменяет таблицу на загруженную, но только если все записи валидны
     public LoadResult setStorageValidated(HashTable<Integer, Batch> loadedStorage) {
         if (loadedStorage == null) {
             this.store = new HashTable<>();
@@ -53,7 +45,7 @@ public final class BatchService {
         }
 
         if (errors.isEmpty()) {
-            this.store = loadedStorage;          // всё валидно — заменяем
+            this.store = loadedStorage;
         }
         return new LoadResult(valid, errors);    // при ошибках store не тронут
     }

@@ -12,11 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Random;
 
-/**
- * Сравнение форматов JSON и BIN на 10 000 записей.
- * Выводит в консоль таблицу: размер файла, время сохранения и загрузки.
- * Запуск: правая кнопка -> Run 'FormatBenchmark.main()'.
- */
+//Сравнение форматов JSON и BIN на 10 000 записей.
+
 public class FormatBenchmark {
 
     private static final int N = 10_000;

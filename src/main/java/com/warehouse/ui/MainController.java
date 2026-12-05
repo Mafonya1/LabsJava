@@ -53,7 +53,7 @@ public class MainController implements Initializable {
     @FXML private Button btnLoad;
     @FXML private Button btnGenerate;
     @FXML private Button btnCancel;
-    @FXML private Button btnImport;   // лаб. 3
+    @FXML private Button btnImport;
     @FXML private Button btnExport;
 
     @FXML private TextField tfSearch;

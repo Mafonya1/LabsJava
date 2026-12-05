@@ -5,10 +5,7 @@ import com.warehouse.structure.HashTable;
 
 import java.io.Serializable;
 
-/**
- * Обертка для BIN-файла: явная версия схемы + данные.
- * Нужна для симметрии с JSON и для будущих миграций.
- */
+//Обертка для BIN-файла: явная версия схемы + данные.
 public class BinaryEnvelope implements Serializable {
     private static final long serialVersionUID = 1L;
 
