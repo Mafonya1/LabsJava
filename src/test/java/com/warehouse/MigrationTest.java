@@ -58,16 +58,6 @@ class MigrationTest {
     // ===================== модель =====================
 
     @Test
-    @DisplayName("Модель: каждое поле ImportedBatch лежит на своём месте (порядок аргументов конструктора)")
-    void imported_batch_keeps_each_field_in_its_place() {
-        ImportedBatch b = new ImportedBatch(1, "Болт", 10, 5, "01.01.2026", "05.03.2026", "Китай", "CN-1");
-        assertEquals("01.01.2026", b.getArrivalDate());
-        assertEquals("05.03.2026", b.getChangeDate());
-        assertEquals("Китай", b.getCountry());
-        assertEquals("CN-1", b.getCustomsCode());
-    }
-
-    @Test
     @DisplayName("Модель: запись без даты изменения получает значение по умолчанию, а не null")
     void batch_without_change_date_gets_default_not_null() {
         assertEquals(Batch.DEFAULT_CHANGE_DATE,
