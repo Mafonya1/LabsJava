@@ -18,17 +18,9 @@ public abstract class Batch implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /**
-     * v1: article, name, quantity, cell, arrivalDate.
-     * v2: + changeDate (дата изменения).
-     * v3: + note (заметка).
-     * */
     public static final int CURRENT_VERSION = 3;
 
-    /** Значение нового поля для записей из старых файлов (не null). */
     public static final String DEFAULT_CHANGE_DATE = "Не изменялась";
-
-    /** Значение поля v3 «заметка» для записей из файлов v1/v2 (не null). */
     public static final String DEFAULT_NOTE = "Без заметки";
 
     private final int article;
