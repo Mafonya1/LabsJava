@@ -3,6 +3,7 @@ package com.warehouse.model;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -10,6 +11,9 @@ import java.util.Objects;
 
 
 public class ImportedBatch extends Batch implements Editable, Serializable {
+    @Serial
+    private static final long serialVersionUID = 1L;
+
     private final String country;
     private final String customsCode;
 
