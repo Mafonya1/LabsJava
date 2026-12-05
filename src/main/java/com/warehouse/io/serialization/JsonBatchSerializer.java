@@ -41,8 +41,8 @@ public final class JsonBatchSerializer implements Serializer{
         } catch (IOException e) {
             throw new IOException("Файл повреждён или не является JSON: " + e.getMessage(), e);
         }
-        if (envelope.schemaVersion() > JsonEnvelope.CURRENT_VERSION) {
-            throw new IOException("Файл создан более новой версией (v" + envelope.schemaVersion()
+        if (envelope.schema_version() > JsonEnvelope.CURRENT_VERSION) {
+            throw new IOException("Файл создан более новой версией (v" + envelope.schema_version()
                     + "), приложение поддерживает до v" + JsonEnvelope.CURRENT_VERSION);
         }
 
