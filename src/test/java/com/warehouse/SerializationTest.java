@@ -52,12 +52,12 @@ class SerializationTest {
     }
 
     @Test
-    @DisplayName("JSON-файл содержит поле версии схемы schemaVersion")
+    @DisplayName("JSON-файл содержит поле версии схемы schema_version")
     void json_file_containsSchemaVersion() throws IOException {
         Path file = tmp.resolve("data.json");
         new JsonBatchSerializer().save(sample(), file);
         String content = Files.readString(file);
-        assertTrue(content.contains("\"schemaVersion\""));
+        assertTrue(content.contains("\"schema_version\""));
     }
 
     @Test

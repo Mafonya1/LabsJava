@@ -3,6 +3,7 @@ package com.warehouse.model;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,8 +16,9 @@ import java.util.Objects;
 })
 
 public abstract class Batch implements Serializable {
-
+    @Serial
     private static final long serialVersionUID = 1L;
+
     private final int article;
     private final String name;
     private final int quantity;

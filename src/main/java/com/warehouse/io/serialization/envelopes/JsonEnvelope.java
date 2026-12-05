@@ -5,6 +5,6 @@ import java.util.List;
 
 // Обертка для JSON-файла: версия схемы + данные.
 
-public record JsonEnvelope(int schemaVersion, List<Batch> items) {
+public record JsonEnvelope(int schema_version, List<Batch> items) {
     public static final int CURRENT_VERSION = 1;
 }

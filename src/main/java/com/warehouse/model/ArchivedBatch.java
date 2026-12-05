@@ -3,10 +3,14 @@ package com.warehouse.model;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.List;
 
 public class ArchivedBatch extends Batch implements Serializable {
+    @Serial
+    private static final long serialVersionUID = 1L;
+
 
     @JsonCreator
     public ArchivedBatch(@JsonProperty("article") int article, @JsonProperty("name") String name, @JsonProperty("quantity") int quantity, @JsonProperty("cell") int cell, @JsonProperty("arrivalDate") String arrivalDate) {
