@@ -2,10 +2,6 @@ package com.warehouse.io.serialization;
 
 import java.io.IOException;
 
-/**
- * Ошибка чтения файла с кодом причины. Наследник IOException, поэтому весь существующий код,
- * который ловит IOException или показывает сообщение задачи, продолжает работать.
- */
 public class MigrationException extends IOException {
 
     public enum Code {

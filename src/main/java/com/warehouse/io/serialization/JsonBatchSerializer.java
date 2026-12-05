@@ -12,10 +12,6 @@ import com.warehouse.structure.HashTable;
 import java.io.IOException;
 import java.nio.file.Path;
 
-/**
- * JSON-файл: { "schema_version": N, "items": [ ... ] }.
- * Читается в два шага: сначала дерево JSON, версия и миграция записей, потом превращение в объекты.
- */
 public final class JsonBatchSerializer implements Serializer {
 
     private static final String VERSION_FIELD = "schema_version";

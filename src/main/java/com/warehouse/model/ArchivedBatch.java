@@ -8,11 +8,11 @@ import java.util.List;
 
 public class ArchivedBatch extends Batch {
 
-    // Зафиксирован явно (значение как у этого класса в лабе 3), чтобы старые .bin оставались читаемыми
+    // Зафиксирован явно
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** Основной конструктор (v3), он же для Jackson: ровно один @JsonCreator на класс. */
+    /** Основной конструктор (v3)*/
     @JsonCreator
     public ArchivedBatch(@JsonProperty("article") int article,
                          @JsonProperty("name") String name,

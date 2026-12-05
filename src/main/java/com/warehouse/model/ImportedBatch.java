@@ -10,8 +10,6 @@ import java.util.Objects;
 
 public class ImportedBatch extends Batch implements Editable {
 
-    // Номер зафиксирован явно, чтобы любая правка класса не делала старые .bin нечитаемыми.
-    // Значение совпадает с тем, которое Java вычислила для этого класса в лабе 3 (так читаются и файлы лабы 3).
     @Serial
     private static final long serialVersionUID = 1L;
 

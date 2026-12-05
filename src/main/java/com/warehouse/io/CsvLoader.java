@@ -53,7 +53,7 @@ public final class CsvLoader {
         return new LoadResult(loaded, errors);
     }
 
-    /** Проверяет заголовок и возвращает версию схемы файла (1, 2 или 3). */
+    /** Проверяет заголовок и возвращает версию схемы файла */
     public int checkHeader(String line) {
         String text = line.replace("\uFEFF", "").trim();
         for (int v = 1; v <= Batch.CURRENT_VERSION; v++) {
@@ -88,7 +88,6 @@ public final class CsvLoader {
         return parseFields(p, version);
     }
 
-    /** Поля -> партия. Новые поля старых версий получают значения по умолчанию (миграция v1 -> v2 -> v3). */
     private Batch parseFields(String[] p, int version) {
 
         String type = p[0].trim();

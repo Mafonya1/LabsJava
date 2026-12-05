@@ -4,13 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.warehouse.model.Batch;
 
-/**
- * Миграции JSON-записей. Каждая версия - один маленький шаг, шаги применяются по цепочке
- * (v1 -> v2 -> v3 ...). Чтобы добавить версию: увеличить Batch.CURRENT_VERSION и дописать по одному case.
- * v1 -> v2: добавляется changeDate (дата изменения).
- * v2 -> v3: добавляется note (заметка).
- * Если поле есть, но заполнено неверно (не строка), бросается MigrationException с кодом BAD_FIELD.
- */
 public final class JsonMigrations {
 
     private JsonMigrations() { }
