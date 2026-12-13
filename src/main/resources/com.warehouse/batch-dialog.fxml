@@ -19,6 +19,8 @@
     <TextField fx:id="tfCountry" GridPane.rowIndex="5" GridPane.columnIndex="1"/>
     <Label text="Таможенный код:" GridPane.rowIndex="6" GridPane.columnIndex="0"/>
     <TextField fx:id="tfCustomsCode" GridPane.rowIndex="6" GridPane.columnIndex="1"/>
-    <Button text="OK" onAction="#handleOk" GridPane.rowIndex="7" GridPane.columnIndex="0"/>
-    <Button text="Отмена" onAction="#handleCancel" GridPane.rowIndex="7" GridPane.columnIndex="1"/>
+    <Label text="Заметка:" GridPane.rowIndex="7" GridPane.columnIndex="0"/>
+    <TextField fx:id="tfNote" promptText="необязательно" GridPane.rowIndex="7" GridPane.columnIndex="1"/>
+    <Button text="OK" onAction="#handleOk" GridPane.rowIndex="8" GridPane.columnIndex="0"/>
+    <Button text="Отмена" onAction="#handleCancel" GridPane.rowIndex="8" GridPane.columnIndex="1"/>
 </GridPane>

@@ -1,0 +1,17 @@
+[ {
+  "type" : "imported",
+  "article" : 101,
+  "name" : "Болт",
+  "quantity" : 15,
+  "cell" : 12,
+  "arrivalDate" : "24.09.2026",
+  "country" : "Китай",
+  "customsCode" : "CN-123"
+}, {
+  "type" : "archived",
+  "article" : 102,
+  "name" : "Гайка",
+  "quantity" : 3,
+  "cell" : 5,
+  "arrivalDate" : "20.09.2026"
+} ]

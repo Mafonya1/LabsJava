@@ -2,6 +2,7 @@ package com.warehouse.ui;
 
 import com.warehouse.io.LoadError;
 import com.warehouse.io.LoadResult;
+import com.warehouse.io.serialization.LoadedTable;
 import com.warehouse.io.serialization.Serializer;
 import com.warehouse.io.serialization.Serializers;
 import com.warehouse.model.ArchivedBatch;
@@ -31,8 +32,9 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.ResourceBundle;
 
 public class MainController implements Initializable {
@@ -45,6 +47,8 @@ public class MainController implements Initializable {
     @FXML private TableColumn<Batch, Integer> colQuantity;
     @FXML private TableColumn<Batch, Integer> colCell;
     @FXML private TableColumn<Batch, String> colDate;
+    @FXML private TableColumn<Batch, String> colChangeDate; // Новая колонка
+    @FXML private TableColumn<Batch, String> colNote;       // Колонка поля v3 «Заметка»
     @FXML private TableColumn<Batch, String> colType;
 
     @FXML private Button btnAdd;
@@ -86,6 +90,8 @@ public class MainController implements Initializable {
                     : b instanceof ArchivedBatch ? "Архивная" : "?";
             return new SimpleStringProperty(t);
         });
+        colChangeDate.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getChangeDate())); // Привязка нового поля
+        colNote.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getNote()));             // поле v3
 
         tableView.setItems(rows);
         btnEdit.setDisable(true);
@@ -106,11 +112,13 @@ public class MainController implements Initializable {
 
     private void tryLoadDefaultFile() {
         Path p = Path.of("batches.csv");
-        if (java.nio.file.Files.exists(p)) {
-            LoadResult r = service.load(p);
-            refresh("загрузка batches.csv");
-            if (r.hasErrors()) showErrors(r);
-        }
+        if (!java.nio.file.Files.exists(p)) return;
+
+        loadTask = new LoadTask(p);
+        loadTask.setOnSucceeded(e -> loadFinished());
+        loadTask.setOnFailed(e -> taskFailed(loadTask));
+        loadTask.setOnCancelled(e -> taskCancelled());
+        startTask(loadTask, "Загрузка batches.csv...");
     }
 
     /** Обновляет таблицу на экране и перерисовывает хеш-таблицу */
@@ -192,12 +200,16 @@ public class MainController implements Initializable {
         fc.setTitle("Сохранить CSV");
         fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
         File f = fc.showSaveDialog(window());
-        if (f != null) {
-            try {
-                service.save(f.toPath());
-            } catch (IOException e) {
-                error("Ошибка сохранения", e.getMessage());
-            }
+        if (f == null) return;
+
+        int targetVersion = askTargetVersion();
+        if (targetVersion < 0) return;
+
+        try {
+            service.save(f.toPath(), targetVersion);
+            lblStatus.setText("Сохранено в CSV (версия схемы: v" + targetVersion + ")");
+        } catch (IOException e) {
+            error("Ошибка сохранения", e.getMessage());
         }
     }
 
@@ -214,7 +226,7 @@ public class MainController implements Initializable {
         }
 
         loadTask = new LoadTask(f.toPath());
-        loadTask.setOnSucceeded(e -> loadFinished());     // когда задача закончится - вызвать loadFinished()
+        loadTask.setOnSucceeded(e -> loadFinished());
         loadTask.setOnFailed(e -> taskFailed(loadTask));
         loadTask.setOnCancelled(e -> taskCancelled());
         startTask(loadTask, "Загрузка файла...");
@@ -241,7 +253,6 @@ public class MainController implements Initializable {
         startTask(generateTask, "Генерация...");
     }
 
-
     @FXML
     private void handleExport() {
         FileChooser chooser = new FileChooser();
@@ -255,15 +266,24 @@ public class MainController implements Initializable {
         if (selectedFile == null) return;
 
         Path path = selectedFile.toPath();
-        Serializer serializer = Serializers.forFile(path);
+        Serializer serializer = findSerializer(path);
+        if (serializer == null) return;
 
-        exportTask = new ExportTask(serializer, service.getTable(), path);
-        exportTask.setOnSucceeded(e -> exportFinished(path));
+        int targetVersion = askTargetVersion();
+        if (targetVersion < 0) return;                      // пользователь отказался
+
+        HashTable<Integer, Batch> snapshot = new HashTable<>();
+        for (Batch b : service.findAll()) {
+            snapshot.put(b.getArticle(), b);
+        }
+        exportTask = new ExportTask(serializer, snapshot, path, targetVersion);
+        exportTask.setOnSucceeded(e -> exportFinished(path, targetVersion));
         exportTask.setOnFailed(e -> taskFailed(exportTask));
         exportTask.setOnCancelled(e -> taskCancelled());
 
         startTask(exportTask, "Экспорт...");
     }
+
 
     @FXML
     private void handleImport() {
@@ -281,7 +301,8 @@ public class MainController implements Initializable {
         }
 
         Path path = selectedFile.toPath();
-        Serializer serializer = Serializers.forFile(path);
+        Serializer serializer = findSerializer(path);
+        if (serializer == null) return;
 
         importTask = new ImportTask(serializer, path);
         importTask.setOnSucceeded(e -> importFinished(path));
@@ -290,6 +311,60 @@ public class MainController implements Initializable {
 
         startTask(importTask, "Импорт...");
     }
+
+    /** Подбирает сериализатор по расширению файла. Если расширение неизвестно, сообщает об этом. */
+    private Serializer findSerializer(Path path) {
+        try {
+            return Serializers.forFile(path);
+        } catch (IllegalArgumentException e) {
+            error("Формат файла", e.getMessage());
+            return null;
+        }
+    }
+
+    /** Спрашивает версию схемы для сохранения. Для старой версии предупреждает о потере полей. Вернёт -1 при отказе. */
+    private int askTargetVersion() {
+        List<Integer> versions = new ArrayList<>();
+        for (int v = 1; v <= Batch.CURRENT_VERSION; v++) {
+            versions.add(v);
+        }
+
+        ChoiceDialog<Integer> dialog = new ChoiceDialog<>(Batch.CURRENT_VERSION, versions);
+        dialog.setTitle("Версия формата");
+        dialog.setHeaderText("Выберите версию схемы для сохранения");
+        dialog.setContentText("Версия (1 — без даты изменения и заметки; 2 — без заметки; "
+                + Batch.CURRENT_VERSION + " — актуальная):");
+        Optional<Integer> chosen = dialog.showAndWait();
+        if (chosen.isEmpty()) return -1;
+
+        int version = chosen.get();
+        if (version < Batch.CURRENT_VERSION) {
+            Alert warning = new Alert(Alert.AlertType.CONFIRMATION,
+                    "В версии " + version + " нет полей: " + lostFields(version) + ". "
+                            + "Они будут ПОТЕРЯНЫ и при следующей загрузке получат значения по умолчанию. Продолжить?",
+                    ButtonType.YES, ButtonType.NO);
+            warning.setHeaderText("Сохранение в старую версию");
+            Optional<ButtonType> answer = warning.showAndWait();
+            if (answer.isEmpty() || answer.get() != ButtonType.YES) return -1;
+        }
+        return version;
+    }
+
+    /** Цепочка шагов миграции, например «v1 → v2 → v3». */
+    private static String migrationPath(int from) {
+        StringBuilder sb = new StringBuilder("v" + from);
+        for (int v = from + 1; v <= Batch.CURRENT_VERSION; v++) sb.append(" → v").append(v);
+        return sb.toString();
+    }
+
+    /** Какие поля пропадут при сохранении в старую версию. */
+    private static String lostFields(int version) {
+        List<String> lost = new ArrayList<>();
+        if (version < 2) lost.add("«Дата изменения»");
+        if (version < 3) lost.add("«Заметка»");
+        return String.join(", ", lost);
+    }
+
     @FXML
     private void handleCancel() {
         if (loadTask != null) {
@@ -308,12 +383,17 @@ public class MainController implements Initializable {
 
     private void loadFinished() {
         LoadResult result = loadTask.getValue();
-        service.addAll(result.loaded());                  // кладём в таблицу уже в потоке JavaFX
-        refresh("загрузка файла");
-        endTask("Загружено записей: " + result.loaded().size());
-        if (result.hasErrors()) {
-            showErrors(result);
+        List<Batch> accepted = new ArrayList<>();
+        List<LoadError> errors = new ArrayList<>(result.errors());
+        for (Batch b : result.loaded()) {
+            List<String> problems = service.validateBatch(b);
+            if (problems.isEmpty()) accepted.add(b);
+            else errors.add(new LoadError(-1, b.toString(), LoadError.ErrorCode.BAD_FIELD, String.join("; ", problems)));
         }
+        service.addAll(accepted);
+        refresh("загрузка файла");
+        endTask("Загружено записей: " + accepted.size());
+        if (!errors.isEmpty()) showErrors(new LoadResult(accepted, errors));
     }
 
     private void generateFinished() {
@@ -323,20 +403,46 @@ public class MainController implements Initializable {
         endTask("Сгенерировано: " + generated.size() + ", в таблице: " + service.getTable().size());
     }
 
-    private void exportFinished(Path path) {
-        endTask("Экспортировано в " + path.getFileName());
+    private void exportFinished(Path path, int version) {
+        endTask("Экспортировано в " + path.getFileName() + " (версия схемы: v" + version + ")");
     }
 
     private void importFinished(Path path) {
-        HashTable<Integer, Batch> loadedTable = importTask.getValue();
-        service.setStorage(loadedTable); // подменяем таблицу в сервисе
+        LoadedTable loaded = importTask.getValue();
+
+        if (loaded.isOldVersion()) {
+            Alert ask = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Файл версии " + loaded.sourceVersion() + ". Мигрировать до " + Batch.CURRENT_VERSION + "?\n"
+                            + "Миграция по шагам: " + migrationPath(loaded.sourceVersion()) + ".\n"
+                            + "Для новых полей будут подставлены значения по умолчанию.",
+                    ButtonType.YES, ButtonType.NO);
+            ask.setHeaderText("Файл старой версии");
+            Optional<ButtonType> answer = ask.showAndWait();
+
+            if (answer.isEmpty() || answer.get() != ButtonType.YES) {
+                endTask("Импорт отменён: миграция отклонена");
+                return;
+            }
+        }
+
+        LoadResult validation = service.setStorageValidated(loaded.table());
+
+        if (validation.hasErrors()) {
+            endTask("Ошибка импорта");
+            showErrors(validation);
+            return;
+        }
+
         refresh("импорт " + path.getFileName());
-        endTask("Импортировано записей: " + loadedTable.size());
+        endTask("Импортировано записей: " + loaded.table().size()
+                + " (версия файла: v" + loaded.sourceVersion() + ")");
     }
 
     private void taskFailed(Task<?> task) {
         endTask("Ошибка");
-        error("Ошибка", task.getException().getMessage());
+        Throwable ex = task.getException();
+        String msg = (ex == null || ex.getMessage() == null) ? "Неизвестная ошибка" : ex.getMessage();
+        error("Ошибка", msg);
     }
 
     private void taskCancelled() {
@@ -399,7 +505,7 @@ public class MainController implements Initializable {
                     .append(e.message()).append("\n");
         }
         Alert a = new Alert(Alert.AlertType.WARNING, sb.toString(), ButtonType.OK);
-        a.setHeaderText("Ошибки загрузки CSV");
+        a.setHeaderText("Ошибки загрузки данных");
         a.showAndWait();
     }
 
