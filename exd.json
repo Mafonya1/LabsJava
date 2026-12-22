@@ -1,0 +1,41 @@
+HTTP/1.1 200 
+Content-Disposition: attachment; filename="batches.json"
+Content-Type: application/json
+Content-Length: 954
+Date: Mon, 21 Dec 2026 17:56:26 GMT
+
+{
+  "schema_version" : 3,
+  "items" : [ {
+    "type" : "archived",
+    "article" : 101,
+    "name" : "ПартияАрхив1",
+    "quantity" : 15,
+    "cell" : 5,
+    "arrivalDate" : "20.09.2026",
+    "changeDate" : "Не изменялась",
+    "note" : "Без заметки"
+  }, {
+    "type" : "imported",
+    "article" : 102,
+    "name" : "ПартияИмпорт2",
+    "quantity" : 15,
+    "cell" : 12,
+    "arrivalDate" : "24.09.2026",
+    "changeDate" : "Не изменялась",
+    "note" : "Без заметки",
+    "country" : "Китай",
+    "customsCode" : "CN-123"
+  }, {
+    "type" : "imported",
+    "article" : 103,
+    "name" : "ПартияИмпорт3",
+    "quantity" : 20,
+    "cell" : 7,
+    "arrivalDate" : "01.10.2026",
+    "changeDate" : "Не изменялась",
+    "note" : "Без заметки",
+    "country" : "Германия",
+    "customsCode" : "DE-456"
+  } ]
+}

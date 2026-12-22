@@ -102,4 +102,47 @@ public class HashTableView extends Canvas {
             }
         }
     }
+
+    /** Рисует полученный по REST снимок. Клиент ничего не изменяет в этой структуре. */
+    public void draw(com.warehouse.dto.StoreSnapshotDto snapshot, String operation) {
+        GraphicsContext g = getGraphicsContext2D();
+        g.setFill(Color.WHITE);
+        g.fillRect(0, 0, getWidth(), getHeight());
+        int[] path = snapshot.lastPath() == null ? new int[0] : snapshot.lastPath();
+        int cells = Math.min(snapshot.capacity(), MAX_CELLS);
+        boolean[] visited = new boolean[MAX_CELLS];
+        for (int p : path) if (p >= 0 && p < MAX_CELLS) visited[p] = true;
+        double average = snapshot.operationCount() == 0 ? 0
+                : (double) snapshot.totalProbes() / snapshot.operationCount();
+        StringBuilder pathText = new StringBuilder();
+        for (int i = 0; i < Math.min(path.length, 10); i++) pathText.append(path[i]).append(' ');
+        if (path.length > 10) pathText.append("... (всего ").append(path.length).append(')');
+        g.setFill(Color.BLACK); g.setFont(Font.font(12));
+        g.fillText("Операция: " + operation, 8, 18);
+        g.fillText("Ёмкость: " + snapshot.capacity() + "   Элементов: " + snapshot.size()
+                + "   Удалённых: " + snapshot.deletedCount(), 8, 36);
+        g.fillText("Проб в операции: " + path.length + "   Среднее: " + String.format("%.2f", average), 8, 54);
+        g.fillText("Путь: " + pathText + (snapshot.lastRehashed() ? "   [был рехеш]" : ""), 8, 72);
+        g.fillText("Снимок структуры, полученный с сервера (только визуализация)", 8, 90);
+        com.warehouse.dto.StoreSnapshotDto.SlotDto[] byIndex =
+                new com.warehouse.dto.StoreSnapshotDto.SlotDto[snapshot.capacity()];
+        for (var slot : snapshot.slots()) if (slot.index() >= 0 && slot.index() < byIndex.length) byIndex[slot.index()] = slot;
+        for (int i = 0; i < cells; i++) {
+            double x = 8 + (i % COLUMNS) * CELL_WIDTH;
+            double y = TOP + (i / COLUMNS) * CELL_HEIGHT;
+            var slot = byIndex[i];
+            String state = slot == null ? "FREE" : slot.state();
+            Color color = "OCCUPIED".equals(state) ? Color.LIGHTSKYBLUE
+                    : "DELETED".equals(state) ? Color.LIGHTGRAY : Color.WHITE;
+            if (visited[i]) color = Color.GOLD;
+            if (i == snapshot.lastResultIndex()) color = Color.LIMEGREEN;
+            g.setFill(color); g.fillRect(x, y, CELL_WIDTH, CELL_HEIGHT);
+            g.setStroke(Color.BLACK); g.strokeRect(x, y, CELL_WIDTH, CELL_HEIGHT);
+            g.setFill(Color.DIMGRAY); g.setFont(Font.font(9)); g.fillText(String.valueOf(i), x + 3, y + 10);
+            g.setFill(Color.BLACK); g.setFont(Font.font(11));
+            if ("OCCUPIED".equals(state) && slot != null) g.fillText(String.valueOf(slot.key()), x + 4, y + CELL_HEIGHT - 6);
+            if ("DELETED".equals(state)) g.fillText("удалено", x + 4, y + CELL_HEIGHT - 6);
+        }
+    }
+
 }

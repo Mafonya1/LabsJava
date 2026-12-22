@@ -1,21 +1,17 @@
 package com.warehouse.ui;
 
-import com.warehouse.io.LoadError;
+import com.warehouse.client.ApiClient;
+import com.warehouse.client.ApiException;
+import com.warehouse.client.HttpApiClient;
+import com.warehouse.client.dto.BatchDto;
+import com.warehouse.dto.StoreSnapshotDto;
+import com.warehouse.io.CsvLoader;
+import com.warehouse.io.CsvSaver;
 import com.warehouse.io.LoadResult;
-import com.warehouse.io.serialization.LoadedTable;
-import com.warehouse.io.serialization.Serializer;
-import com.warehouse.io.serialization.Serializers;
-import com.warehouse.model.ArchivedBatch;
-import com.warehouse.model.Batch;
-import com.warehouse.model.Editable;
-import com.warehouse.model.ImportedBatch;
-import com.warehouse.service.BatchService;
-import javafx.application.Platform;
-import com.warehouse.structure.HashTable;
-import com.warehouse.ui.task.ExportTask;
+import com.warehouse.model.*;
 import com.warehouse.ui.task.GenerateTask;
-import com.warehouse.ui.task.ImportTask;
 import com.warehouse.ui.task.LoadTask;
+import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -28,322 +24,185 @@ import javafx.scene.control.*;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
-
 import java.io.File;
 import java.io.IOException;
 import java.net.URL;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
+/** JavaFX-клиент. Все операции с хранилищем выполняются через ApiClient по HTTP. */
 public class MainController implements Initializable {
-
     private static final int MAX_GENERATE = 200000;
+    private final ApiClient api = new HttpApiClient();
+    private final ObservableList<Batch> rows = FXCollections.observableArrayList();
+    private final HashTableView hashView = new HashTableView();
 
     @FXML private TableView<Batch> tableView;
-    @FXML private TableColumn<Batch, Integer> colArticle;
-    @FXML private TableColumn<Batch, String> colName;
-    @FXML private TableColumn<Batch, Integer> colQuantity;
-    @FXML private TableColumn<Batch, Integer> colCell;
-    @FXML private TableColumn<Batch, String> colDate;
-    @FXML private TableColumn<Batch, String> colChangeDate; // Новая колонка
-    @FXML private TableColumn<Batch, String> colNote;       // Колонка поля v3 «Заметка»
-    @FXML private TableColumn<Batch, String> colType;
-
-    @FXML private Button btnAdd;
-    @FXML private Button btnEdit;
-    @FXML private Button btnDelete;
-    @FXML private Button btnLoad;
-    @FXML private Button btnGenerate;
-    @FXML private Button btnCancel;
-    @FXML private Button btnImport;   // лаб. 3
-    @FXML private Button btnExport;
-
-    @FXML private TextField tfSearch;
-    @FXML private TextField tfCount;
+    @FXML private TableColumn<Batch,Integer> colArticle, colQuantity, colCell;
+    @FXML private TableColumn<Batch,String> colName, colDate, colChangeDate, colNote, colType;
+    @FXML private Button btnEdit, btnDelete, btnLoad, btnGenerate, btnCancel, btnImport, btnExport;
+    @FXML private TextField tfSearch, tfCount;
     @FXML private ProgressBar progressBar;
     @FXML private Label lblStatus;
     @FXML private ScrollPane visualPane;
 
-    private final HashTableView hashView = new HashTableView();
-    private final BatchService service = MainApp.getSpringContext().getBean(BatchService.class);
-    private final ObservableList<Batch> rows = FXCollections.observableArrayList();
+    private Task<?> activeTask;
 
-    // фоновые задачи
-    private LoadTask loadTask;
-    private GenerateTask generateTask;
-    private ExportTask exportTask;
-    private ImportTask importTask;
-
-
-    @Override
-    public void initialize(URL url, ResourceBundle rb) {
-        colArticle.setCellValueFactory(cd -> new javafx.beans.property.SimpleIntegerProperty(cd.getValue().getArticle()).asObject());
-        colName.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getName()));
-        colQuantity.setCellValueFactory(cd -> new javafx.beans.property.SimpleIntegerProperty(cd.getValue().getQuantity()).asObject());
-        colCell.setCellValueFactory(cd -> new javafx.beans.property.SimpleIntegerProperty(cd.getValue().getCell()).asObject());
-        colDate.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getArrivalDate()));
-        colType.setCellValueFactory(cd -> {
-            Batch b = cd.getValue();
-            String t = b instanceof ImportedBatch ? "Импортная"
-                    : b instanceof ArchivedBatch ? "Архивная" : "?";
-            return new SimpleStringProperty(t);
-        });
-        colChangeDate.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getChangeDate())); // Привязка нового поля
-        colNote.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getNote()));             // поле v3
-
+    @Override public void initialize(URL url, ResourceBundle rb) {
+        colArticle.setCellValueFactory(c -> new SimpleIntegerProperty(c.getValue().getArticle()).asObject());
+        colName.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getName()));
+        colQuantity.setCellValueFactory(c -> new SimpleIntegerProperty(c.getValue().getQuantity()).asObject());
+        colCell.setCellValueFactory(c -> new SimpleIntegerProperty(c.getValue().getCell()).asObject());
+        colDate.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getArrivalDate()));
+        colChangeDate.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getChangeDate()));
+        colNote.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getNote()));
+        colType.setCellValueFactory(c -> new SimpleStringProperty(c.getValue() instanceof ImportedBatch ? "Импортная" : "Архивная"));
         tableView.setItems(rows);
-        service.addChangeListener(operation -> Platform.runLater(() -> refresh("API/сервис: " + operation)));
-        btnEdit.setDisable(true);
-        btnDelete.setDisable(true);
-        btnCancel.setDisable(true);
-
-        tableView.getSelectionModel().selectedItemProperty().addListener((obs, old, nw) -> {
-            boolean sel = nw != null;
-            btnDelete.setDisable(!sel);
-            btnEdit.setDisable(!(nw instanceof Editable));
+        btnEdit.setDisable(true); btnDelete.setDisable(true); btnCancel.setDisable(true);
+        tableView.getSelectionModel().selectedItemProperty().addListener((o,old,b) -> {
+            btnDelete.setDisable(b == null); btnEdit.setDisable(!(b instanceof Editable));
         });
-
         visualPane.setContent(hashView);
-        hashView.draw(service.getTable(), "таблица пуста");
-
-        tryLoadDefaultFile();
+        refreshFromServer("подключение к серверу");
     }
 
-    private void tryLoadDefaultFile() {
-        Path p = Path.of("batches.csv");
-        if (!java.nio.file.Files.exists(p)) return;
-
-        loadTask = new LoadTask(p);
-        loadTask.setOnSucceeded(e -> loadFinished());
-        loadTask.setOnFailed(e -> taskFailed(loadTask));
-        loadTask.setOnCancelled(e -> taskCancelled());
-        startTask(loadTask, "Загрузка batches.csv...");
+    private void runAsync(String message, Callable<?> action, Consumer<Object> success) {
+        if (activeTask != null && activeTask.isRunning()) return;
+        Task<Object> task = new Task<>() { @Override protected Object call() throws Exception { return action.call(); } };
+        activeTask = task;
+        lblStatus.setText(message); btnCancel.setDisable(false);
+        progressBar.progressProperty().bind(task.progressProperty());
+        task.setOnSucceeded(e -> { finishTask(); if (success != null) success.accept(task.getValue()); });
+        task.setOnFailed(e -> { Throwable ex = task.getException(); finishTask(); showNetworkError(ex); });
+        task.setOnCancelled(e -> { finishTask(); lblStatus.setText("Операция отменена"); });
+        Thread thread = new Thread(task, "warehouse-rest-client"); thread.setDaemon(true); thread.start();
+    }
+    private void finishTask() {
+        progressBar.progressProperty().unbind(); progressBar.setProgress(0); btnCancel.setDisable(true); activeTask = null;
+    }
+    private void showNetworkError(Throwable ex) {
+        String message = ex == null ? "Неизвестная ошибка" : ex.getMessage();
+        if (ex instanceof ApiException apiError) message = "HTTP " + apiError.getStatusCode() + ": " + apiError.getMessage();
+        else if (ex instanceof java.net.ConnectException || (message != null && message.contains("Connection refused")))
+            message = "Не удалось подключиться к серверу. Запустите ServerApp и проверьте адрес API.";
+        error("Ошибка сетевого взаимодействия", message == null ? "Нет подробностей об ошибке" : message);
+    }
+    private void refreshFromServer(String operation) {
+        runAsync("Получение данных с сервера...", () -> new Object[]{api.findAll(), api.snapshot()}, result -> {
+            Object[] data = (Object[]) result;
+            @SuppressWarnings("unchecked") List<BatchDto> dtos = (List<BatchDto>) data[0];
+            rows.setAll(dtos.stream().map(BatchDto::toModel).toList());
+            hashView.draw((StoreSnapshotDto)data[1], operation);
+            lblStatus.setText("Подключено. Записей: " + rows.size());
+        });
     }
 
-    /** Обновляет таблицу на экране и перерисовывает хеш-таблицу */
-    private void refresh(String operation) {
-        rows.setAll(service.findAll());
-
-        hashView.draw(service.getTable(), operation);
+    @FXML private void handleAdd() {
+        Batch b = showDialog(null); if (b == null) return;
+        runAsync("Добавление через REST...", () -> api.create(BatchDto.from(b)), r -> refreshFromServer("POST /batches"));
     }
-
-    // ---------- кнопки ----------
-
-    @FXML
-    private void handleAdd() {
-        Batch b = showDialog(null);
-        if (b != null) {
-            try {
-                service.add(b);
-                refresh("put(" + b.getArticle() + ")");
-            } catch (Exception e) {
-                error("Ошибка добавления", e.getMessage());
+    @FXML private void handleEdit() {
+        Batch selected = tableView.getSelectionModel().getSelectedItem();
+        if (!(selected instanceof Editable)) { error("Редактирование", "Архивная партия не редактируется"); return; }
+        Batch changed = showDialog(selected); if (changed == null) return;
+        runAsync("Изменение через REST...", () -> api.update(changed.getArticle(), BatchDto.from(changed)), r -> refreshFromServer("PUT /batches/{article}"));
+    }
+    @FXML private void handleDelete() {
+        Batch selected = tableView.getSelectionModel().getSelectedItem(); if (selected == null) return;
+        runAsync("Удаление через REST...", () -> { api.delete(selected.getArticle()); return null; }, r -> refreshFromServer("DELETE /batches/{article}"));
+    }
+    @FXML private void handleFind() {
+        final int article;
+        try { article = Integer.parseInt(tfSearch.getText().trim()); }
+        catch (NumberFormatException e) { error("Поиск", "Артикул должен быть целым числом"); return; }
+        runAsync("Поиск на сервере...", () -> api.findByArticle(article), result -> {
+            Optional<?> found = (Optional<?>) result;
+            if (found.isEmpty()) { lblStatus.setText("Артикул " + article + " не найден"); tableView.getSelectionModel().clearSelection(); }
+            else {
+                Batch b = ((BatchDto)found.get()).toModel();
+                Batch visible = rows.stream().filter(x -> x.getArticle() == b.getArticle()).findFirst().orElse(null);
+                if (visible != null) { tableView.getSelectionModel().select(visible); tableView.scrollTo(visible); }
+                lblStatus.setText("Найдено на сервере: " + b.getName());
             }
-        }
+            refreshFromServer("GET /batches/" + article);
+        });
     }
-
-    @FXML
-    private void handleEdit() {
-        Batch sel = tableView.getSelectionModel().getSelectedItem();
-        if (!(sel instanceof Editable)) {
-            error("Редактирование", "Партия read-only");
-            return;
-        }
-        Batch updated = showDialog(sel);
-        if (updated != null) {
+    @FXML private void handleSave() {
+        FileChooser fc = new FileChooser(); fc.setTitle("Сохранить CSV");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
+        File file = fc.showSaveDialog(window()); if (file == null) return;
+        int version = askTargetVersion(); if (version < 0) return;
+        runAsync("Получение данных для CSV...", () -> api.findAll(), result -> {
             try {
-                service.update(updated);
-                refresh("put(" + updated.getArticle() + ") - изменение");
-            } catch (Exception e) {
-                error("Ошибка редактирования", e.getMessage());
-            }
-        }
+                List<Batch> batches = ((List<BatchDto>)result).stream().map(BatchDto::toModel).toList();
+                new CsvSaver().save(batches, file.toPath(), version);
+                lblStatus.setText("CSV сохранён на клиенте: " + file.getName() + " (v" + version + ")");
+            } catch (IOException e) { error("CSV", e.getMessage()); }
+        });
     }
-
-    @FXML
-    private void handleDelete() {
-        Batch sel = tableView.getSelectionModel().getSelectedItem();
-        if (sel != null) {
-            int article = sel.getArticle();
-            service.delete(article);
-            refresh("remove(" + article + ")");
-        }
-    }
-
-    @FXML
-    private void handleFind() {
-        int article;
-        try {
-            article = Integer.parseInt(tfSearch.getText().trim());
-        } catch (NumberFormatException e) {
-            error("Поиск", "Артикул должен быть целым числом");
-            return;
-        }
-
-        Batch found = service.find(article);
-        hashView.draw(service.getTable(), "get(" + article + ")");
-
-        if (found == null) {
-            lblStatus.setText("Артикул " + article + " не найден");
-            tableView.getSelectionModel().clearSelection();
-        } else {
-            lblStatus.setText("Найдено: " + found.getName());
-            tableView.getSelectionModel().select(found);
-            tableView.scrollTo(found);
-        }
-    }
-
-    @FXML
-    private void handleSave() {
-        FileChooser fc = new FileChooser();
-        fc.setTitle("Сохранить CSV");
+    @FXML private void handleLoad() {
+        FileChooser fc = new FileChooser(); fc.setTitle("Загрузить CSV");
         fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
-        File f = fc.showSaveDialog(window());
-        if (f == null) return;
-
-        int targetVersion = askTargetVersion();
-        if (targetVersion < 0) return;
-
-        try {
-            service.save(f.toPath(), targetVersion);
-            lblStatus.setText("Сохранено в CSV (версия схемы: v" + targetVersion + ")");
-        } catch (IOException e) {
-            error("Ошибка сохранения", e.getMessage());
-        }
+        File file = fc.showOpenDialog(window()); if (file == null) return;
+        runAsync("Чтение CSV и отправка на сервер...", () -> {
+            LoadResult loaded = new CsvLoader().load(file.toPath());
+            List<BatchDto> accepted = loaded.loaded().stream().filter(MainController::isValidBatch)
+                    .map(BatchDto::from).toList();
+            api.addAll(accepted);
+            return new Object[]{accepted.size(), loaded.errors()};
+        }, r -> {
+            Object[] a=(Object[])r;
+            List<?> errors = (List<?>) a[1];
+            lblStatus.setText("Передано на сервер: " + a[0] + ", ошибок CSV: " + errors.size());
+            if (!errors.isEmpty()) error("Ошибки CSV", errors.stream().map(Object::toString).collect(Collectors.joining("\n")));
+            refreshFromServer("импорт CSV через REST");
+        });
     }
-
-    // ---------- фоновые задачи ----------
-
-    @FXML
-    private void handleLoad() {
-        FileChooser fc = new FileChooser();
-        fc.setTitle("Загрузить CSV");
-        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
-        File f = fc.showOpenDialog(window());
-        if (f == null) {
-            return;
-        }
-
-        loadTask = new LoadTask(f.toPath());
-        loadTask.setOnSucceeded(e -> loadFinished());
-        loadTask.setOnFailed(e -> taskFailed(loadTask));
-        loadTask.setOnCancelled(e -> taskCancelled());
-        startTask(loadTask, "Загрузка файла...");
-    }
-
-    @FXML
-    private void handleGenerate() {
+    @FXML private void handleGenerate() {
         int count;
-        try {
-            count = Integer.parseInt(tfCount.getText().trim());
-        } catch (NumberFormatException e) {
-            error("Генерация", "Введите целое число записей");
-            return;
-        }
-        if (count <= 0 || count > MAX_GENERATE) {
-            error("Генерация", "Число записей должно быть от 1 до " + MAX_GENERATE);
-            return;
-        }
-
-        generateTask = new GenerateTask(count);
-        generateTask.setOnSucceeded(e -> generateFinished());
-        generateTask.setOnFailed(e -> taskFailed(generateTask));
-        generateTask.setOnCancelled(e -> taskCancelled());
-        startTask(generateTask, "Генерация...");
+        try { count = Integer.parseInt(tfCount.getText().trim()); }
+        catch (NumberFormatException e) { error("Генерация", "Введите целое число записей"); return; }
+        if (count <= 0 || count > MAX_GENERATE) { error("Генерация", "Число записей должно быть от 1 до " + MAX_GENERATE); return; }
+        runAsync("Генерация и передача на сервер...", () -> {
+            List<BatchDto> generated = new GenerateTask(count).callForClient();
+            api.addAll(generated); return generated.size();
+        }, r -> { lblStatus.setText("Сгенерировано и передано: " + r); refreshFromServer("POST /batches/bulk"); });
     }
-
-    @FXML
-    private void handleExport() {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Экспорт данных склада");
-        chooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("JSON файлы (*.json)", "*.json"),
-                new FileChooser.ExtensionFilter("Бинарные файлы (*.bin)", "*.bin")
-        );
-
-        File selectedFile = chooser.showSaveDialog(window());
-        if (selectedFile == null) return;
-
-        Path path = selectedFile.toPath();
-        Serializer serializer = findSerializer(path);
-        if (serializer == null) return;
-
-        int targetVersion = askTargetVersion();
-        if (targetVersion < 0) return;                      // пользователь отказался
-
-        HashTable<Integer, Batch> snapshot = new HashTable<>();
-        for (Batch b : service.findAll()) {
-            snapshot.put(b.getArticle(), b);
-        }
-        exportTask = new ExportTask(serializer, snapshot, path, targetVersion);
-        exportTask.setOnSucceeded(e -> exportFinished(path, targetVersion));
-        exportTask.setOnFailed(e -> taskFailed(exportTask));
-        exportTask.setOnCancelled(e -> taskCancelled());
-
-        startTask(exportTask, "Экспорт...");
+    @FXML private void handleExport() {
+        FileChooser fc = new FileChooser(); fc.setTitle("Экспорт с сервера");
+        fc.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("JSON", "*.json"), new FileChooser.ExtensionFilter("Binary", "*.bin"));
+        File file = fc.showSaveDialog(window()); if (file == null) return;
+        String format = file.getName().toLowerCase().endsWith(".bin") ? "bin" : "json";
+        int version = askTargetVersion(); if (version < 0) return;
+        runAsync("Экспорт с сервера...", () -> { byte[] bytes=api.export(format, version); Files.write(file.toPath(), bytes); return bytes.length; }, r -> lblStatus.setText("Получен экспорт с сервера: " + file.getName() + " (v" + version + ", " + r + " байт)"));
     }
-
-
-    @FXML
-    private void handleImport() {
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Импорт данных склада");
-        chooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("Все поддерживаемые (*.json, *.bin)", "*.json", "*.bin"),
-                new FileChooser.ExtensionFilter("JSON файлы (*.json)", "*.json"),
-                new FileChooser.ExtensionFilter("Бинарные файлы (*.bin)", "*.bin")
-        );
-
-        File selectedFile = chooser.showOpenDialog(window());
-        if (selectedFile == null) {
-            return;
-        }
-
-        Path path = selectedFile.toPath();
-        Serializer serializer = findSerializer(path);
-        if (serializer == null) return;
-
-        importTask = new ImportTask(serializer, path);
-        importTask.setOnSucceeded(e -> importFinished(path));
-        importTask.setOnFailed(e -> taskFailed(importTask));
-        importTask.setOnCancelled(e -> taskCancelled());
-
-        startTask(importTask, "Импорт...");
+    @FXML private void handleImport() {
+        FileChooser fc = new FileChooser(); fc.setTitle("Импорт на сервер");
+        fc.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("JSON/BIN", "*.json", "*.bin"));
+        File file = fc.showOpenDialog(window()); if (file == null) return;
+        runAsync("Передача файла серверу...", () -> api.importFile(Files.readAllBytes(file.toPath()), file.getName()), r -> {
+            lblStatus.setText("Сервер импортировал записей: " + ((List<?>)r).size()); refreshFromServer("POST /import");
+        });
     }
+    @FXML private void handleCancel() { if (activeTask != null) activeTask.cancel(true); }
 
-    /** Подбирает сериализатор по расширению файла. Если расширение неизвестно, сообщает об этом. */
-    private Serializer findSerializer(Path path) {
-        try {
-            return Serializers.forFile(path);
-        } catch (IllegalArgumentException e) {
-            error("Формат файла", e.getMessage());
-            return null;
-        }
-    }
-
-    /** Спрашивает версию схемы для сохранения. Для старой версии предупреждает о потере полей. Вернёт -1 при отказе. */
     private int askTargetVersion() {
-        List<Integer> versions = new ArrayList<>();
-        for (int v = 1; v <= Batch.CURRENT_VERSION; v++) {
-            versions.add(v);
-        }
-
+        List<Integer> versions = java.util.stream.IntStream.rangeClosed(1, Batch.CURRENT_VERSION).boxed().toList();
         ChoiceDialog<Integer> dialog = new ChoiceDialog<>(Batch.CURRENT_VERSION, versions);
-        dialog.setTitle("Версия формата");
-        dialog.setHeaderText("Выберите версию схемы для сохранения");
-        dialog.setContentText("Версия (1 — без даты изменения и заметки; 2 — без заметки; "
-                + Batch.CURRENT_VERSION + " — актуальная):");
+        dialog.setTitle("Версия формата"); dialog.setHeaderText("Выберите версию схемы для сохранения");
+        dialog.setContentText("v1 — без даты изменения и заметки; v2 — без заметки; v3 — актуальная:");
         Optional<Integer> chosen = dialog.showAndWait();
         if (chosen.isEmpty()) return -1;
-
         int version = chosen.get();
         if (version < Batch.CURRENT_VERSION) {
             Alert warning = new Alert(Alert.AlertType.CONFIRMATION,
-                    "В версии " + version + " нет полей: " + lostFields(version) + ". "
-                            + "Они будут ПОТЕРЯНЫ и при следующей загрузке получат значения по умолчанию. Продолжить?",
+                    "При сохранении в v" + version + " часть полей будет потеряна. Продолжить?",
                     ButtonType.YES, ButtonType.NO);
             warning.setHeaderText("Сохранение в старую версию");
             Optional<ButtonType> answer = warning.showAndWait();
@@ -352,172 +211,23 @@ public class MainController implements Initializable {
         return version;
     }
 
-    /** Цепочка шагов миграции, например «v1 → v2 → v3». */
-    private static String migrationPath(int from) {
-        StringBuilder sb = new StringBuilder("v" + from);
-        for (int v = from + 1; v <= Batch.CURRENT_VERSION; v++) sb.append(" → v").append(v);
-        return sb.toString();
+    private static boolean isValidBatch(Batch batch) {
+        if (batch instanceof Editable editable) return editable.validate().isEmpty();
+        if (batch instanceof ArchivedBatch archived) return archived.validate().isEmpty();
+        return false;
     }
-
-    /** Какие поля пропадут при сохранении в старую версию. */
-    private static String lostFields(int version) {
-        List<String> lost = new ArrayList<>();
-        if (version < 2) lost.add("«Дата изменения»");
-        if (version < 3) lost.add("«Заметка»");
-        return String.join(", ", lost);
-    }
-
-    @FXML
-    private void handleCancel() {
-        if (loadTask != null) {
-            loadTask.cancel();
-        }
-        if (generateTask != null) {
-            generateTask.cancel();
-        }
-        if (exportTask != null) {
-            exportTask.cancel();
-        }
-        if (importTask != null) {
-            importTask.cancel();
-        }
-    }
-
-    private void loadFinished() {
-        LoadResult result = loadTask.getValue();
-        List<Batch> accepted = new ArrayList<>();
-        List<LoadError> errors = new ArrayList<>(result.errors());
-        for (Batch b : result.loaded()) {
-            List<String> problems = service.validateBatch(b);
-            if (problems.isEmpty()) accepted.add(b);
-            else errors.add(new LoadError(-1, b.toString(), LoadError.ErrorCode.BAD_FIELD, String.join("; ", problems)));
-        }
-        service.addAll(accepted);
-        refresh("загрузка файла");
-        endTask("Загружено записей: " + accepted.size());
-        if (!errors.isEmpty()) showErrors(new LoadResult(accepted, errors));
-    }
-
-    private void generateFinished() {
-        List<Batch> generated = generateTask.getValue();
-        service.addAll(generated);
-        refresh("генерация");
-        endTask("Сгенерировано: " + generated.size() + ", в таблице: " + service.getTable().size());
-    }
-
-    private void exportFinished(Path path, int version) {
-        endTask("Экспортировано в " + path.getFileName() + " (версия схемы: v" + version + ")");
-    }
-
-    private void importFinished(Path path) {
-        LoadedTable loaded = importTask.getValue();
-
-        if (loaded.isOldVersion()) {
-            Alert ask = new Alert(Alert.AlertType.CONFIRMATION,
-                    "Файл версии " + loaded.sourceVersion() + ". Мигрировать до " + Batch.CURRENT_VERSION + "?\n"
-                            + "Миграция по шагам: " + migrationPath(loaded.sourceVersion()) + ".\n"
-                            + "Для новых полей будут подставлены значения по умолчанию.",
-                    ButtonType.YES, ButtonType.NO);
-            ask.setHeaderText("Файл старой версии");
-            Optional<ButtonType> answer = ask.showAndWait();
-
-            if (answer.isEmpty() || answer.get() != ButtonType.YES) {
-                endTask("Импорт отменён: миграция отклонена");
-                return;
-            }
-        }
-
-        LoadResult validation = service.setStorageValidated(loaded.table());
-
-        if (validation.hasErrors()) {
-            endTask("Ошибка импорта");
-            showErrors(validation);
-            return;
-        }
-
-        refresh("импорт " + path.getFileName());
-        endTask("Импортировано записей: " + loaded.table().size()
-                + " (версия файла: v" + loaded.sourceVersion() + ")");
-    }
-
-    private void taskFailed(Task<?> task) {
-        endTask("Ошибка");
-        Throwable ex = task.getException();
-        String msg = (ex == null || ex.getMessage() == null) ? "Неизвестная ошибка" : ex.getMessage();
-        error("Ошибка", msg);
-    }
-
-    private void taskCancelled() {
-        endTask("Операция отменена");
-    }
-
-    private void startTask(Task<?> task, String text) {
-        btnLoad.setDisable(true);
-        btnGenerate.setDisable(true);
-        btnExport.setDisable(true);
-        btnImport.setDisable(true);
-        btnCancel.setDisable(false);
-        lblStatus.setText(text);
-        progressBar.progressProperty().bind(task.progressProperty()); // полоска следует за задачей
-
-        Thread thread = new Thread(task);
-        thread.setDaemon(true);
-        thread.start();
-    }
-
-    private void endTask(String text) {
-        progressBar.progressProperty().unbind();
-        progressBar.setProgress(0);
-        lblStatus.setText(text);
-        btnLoad.setDisable(false);
-        btnGenerate.setDisable(false);
-        btnExport.setDisable(false);
-        btnImport.setDisable(false);
-        btnCancel.setDisable(true);
-        loadTask = null;
-        generateTask = null;
-        exportTask = null;
-        importTask = null;
-    }
-
-    // ---------- вспомогательное ----------
 
     private Batch showDialog(Batch existing) {
         try {
             FXMLLoader loader = new FXMLLoader(getClass().getResource("/com.warehouse/batch-dialog.fxml"));
-            Stage dialog = new Stage();
-            dialog.initModality(Modality.WINDOW_MODAL);
-            dialog.initOwner(window());
-            dialog.setScene(new Scene(loader.load()));
-            BatchDialogController ctrl = loader.getController();
-            ctrl.setExisting(existing);
-            dialog.showAndWait();
-            return ctrl.getResult();
-        } catch (IOException e) {
-            error("Диалог", e.getMessage());
-            return null;
-        }
+            Stage dialog = new Stage(); dialog.initModality(Modality.WINDOW_MODAL); dialog.initOwner(window());
+            dialog.setScene(new Scene(loader.load())); BatchDialogController controller=loader.getController();
+            controller.setExisting(existing); dialog.showAndWait(); return controller.getResult();
+        } catch (IOException e) { error("Диалог", e.getMessage()); return null; }
     }
-
-    private void showErrors(LoadResult r) {
-        StringBuilder sb = new StringBuilder("Пропущено строк: " + r.errors().size() + "\n");
-        for (LoadError e : r.errors()) {
-            sb.append("Строка ").append(e.lineNumber())
-                    .append(" [").append(e.code()).append("]: ")
-                    .append(e.message()).append("\n");
-        }
-        Alert a = new Alert(Alert.AlertType.WARNING, sb.toString(), ButtonType.OK);
-        a.setHeaderText("Ошибки загрузки данных");
-        a.showAndWait();
+    private void error(String title, String message) {
+        Alert a = new Alert(Alert.AlertType.ERROR, message == null ? "Неизвестная ошибка" : message, ButtonType.OK);
+        a.setHeaderText(title); a.showAndWait();
     }
-
-    private void error(String title, String msg) {
-        Alert a = new Alert(Alert.AlertType.ERROR, msg, ButtonType.OK);
-        a.setHeaderText(title);
-        a.showAndWait();
-    }
-
-    private Stage window() {
-        return (Stage) tableView.getScene().getWindow();
-    }
+    private Stage window() { return (Stage)tableView.getScene().getWindow(); }
 }

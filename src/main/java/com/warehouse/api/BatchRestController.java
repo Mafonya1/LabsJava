@@ -9,6 +9,7 @@ import com.warehouse.model.Batch;
 import com.warehouse.model.Editable;
 import com.warehouse.model.ImportedBatch;
 import com.warehouse.service.BatchService;
+import com.warehouse.dto.StoreSnapshotDto;
 import com.warehouse.structure.HashTable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -128,6 +129,39 @@ public class BatchRestController {
         service.delete(article);
     }
 
+    @PostMapping("/batches/bulk")
+    public ResponseEntity<Void> createBulk(@RequestBody List<Batch> batches) {
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (Batch batch : batches) {
+            if (!seen.add(batch.getArticle())) {
+                throw new IllegalArgumentException("Повторяющийся артикул в запросе: " + batch.getArticle());
+            }
+            if (service.find(batch.getArticle()) != null) {
+                throw new IllegalArgumentException("Партия с артикулом " + batch.getArticle() + " уже существует");
+            }
+            List<String> errors = service.validateBatch(batch);
+            if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
+        }
+        service.addAll(batches);
+        return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @GetMapping("/store/snapshot")
+    public StoreSnapshotDto snapshot() {
+        HashTable<Integer, Batch> table = service.getTable();
+        synchronized (table) {
+            List<StoreSnapshotDto.SlotDto> slots = new java.util.ArrayList<>();
+            for (int i = 0; i < table.getCapacity(); i++) {
+                HashTable.SlotState state = table.getSlotState(i);
+                Integer key = state == HashTable.SlotState.OCCUPIED ? table.getKeyAt(i) : null;
+                slots.add(new StoreSnapshotDto.SlotDto(i, state.name(), key));
+            }
+            return new StoreSnapshotDto(table.getCapacity(), table.size(), table.getDeletedCount(),
+                    table.getTotalProbes(), table.getOperationCount(), table.getLastResultIndex(),
+                    table.getLastPath(), table.wasLastRehashed(), slots);
+        }
+    }
+
     @GetMapping("/store/statistics")
     public HashTableStatisticsDto statistics() {
         HashTable<Integer, Batch> table = service.getTable();
@@ -147,7 +181,8 @@ public class BatchRestController {
 
     @PostMapping(value = "/export", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
     public ResponseEntity<byte[]> export(
-            @RequestParam("format") String format) throws IOException {
+            @RequestParam("format") String format,
+            @RequestParam(value = "version", defaultValue = "3") int version) throws IOException {
 
         String normalized = format.toLowerCase(Locale.ROOT);
 
@@ -158,11 +193,14 @@ public class BatchRestController {
             );
         }
 
+        if (version < 1 || version > Batch.CURRENT_VERSION) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Неподдерживаемая версия схемы");
+        }
         Path temp = Files.createTempFile("batches-export-", "." + normalized);
 
         try {
             Serializer serializer = Serializers.forFile(temp);
-            serializer.save(service.getTable(), temp, Batch.CURRENT_VERSION);
+            serializer.save(service.getTable(), temp, version);
 
             byte[] data = Files.readAllBytes(temp);
 
