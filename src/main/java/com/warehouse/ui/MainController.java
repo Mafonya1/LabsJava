@@ -10,6 +10,7 @@ import com.warehouse.model.Batch;
 import com.warehouse.model.Editable;
 import com.warehouse.model.ImportedBatch;
 import com.warehouse.service.BatchService;
+import javafx.application.Platform;
 import com.warehouse.structure.HashTable;
 import com.warehouse.ui.task.ExportTask;
 import com.warehouse.ui.task.GenerateTask;
@@ -67,7 +68,7 @@ public class MainController implements Initializable {
     @FXML private ScrollPane visualPane;
 
     private final HashTableView hashView = new HashTableView();
-    private final BatchService service = new BatchService();
+    private final BatchService service = MainApp.getSpringContext().getBean(BatchService.class);
     private final ObservableList<Batch> rows = FXCollections.observableArrayList();
 
     // фоновые задачи
@@ -94,6 +95,7 @@ public class MainController implements Initializable {
         colNote.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getNote()));             // поле v3
 
         tableView.setItems(rows);
+        service.addChangeListener(operation -> Platform.runLater(() -> refresh("API/сервис: " + operation)));
         btnEdit.setDisable(true);
         btnDelete.setDisable(true);
         btnCancel.setDisable(true);

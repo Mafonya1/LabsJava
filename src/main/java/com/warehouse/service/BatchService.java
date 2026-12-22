@@ -15,9 +15,19 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import org.springframework.stereotype.Service;
 
 
-public final class BatchService {
+@Service
+public class BatchService {
+
+    private final List<Consumer<String>> changeListeners = new CopyOnWriteArrayList<>();
+
+    public void addChangeListener(Consumer<String> listener) { changeListeners.add(listener); }
+    public void removeChangeListener(Consumer<String> listener) { changeListeners.remove(listener); }
+    private void notifyChanged(String operation) { for (Consumer<String> listener : changeListeners) listener.accept(operation); }
 
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
 
@@ -28,6 +38,7 @@ public final class BatchService {
     //Заменяет текущую таблицу на загруженную из файла
     public void setStorage(HashTable<Integer, Batch> loadedStorage) {
         this.store = (loadedStorage != null) ? loadedStorage : new HashTable<>();
+        notifyChanged("замена хранилища");
     }
 
     public LoadResult load(Path file) {
@@ -52,6 +63,7 @@ public final class BatchService {
         for (Batch b : batches) {
             store.put(b.getArticle(), b);
         }
+        if (!batches.isEmpty()) notifyChanged("добавление записей");
     }
 
     /**
@@ -78,6 +90,7 @@ public final class BatchService {
 
         if (errors.isEmpty()) {
             this.store = loadedStorage;          // всё валидно — заменяем
+            notifyChanged("импорт");
         }
         return new LoadResult(valid, errors);    // при ошибках store не тронут
     }
@@ -96,6 +109,7 @@ public final class BatchService {
             throw new IllegalArgumentException("Партия с артикулом " + b.getArticle() + " уже существует");
         }
         store.put(b.getArticle(), b);
+        notifyChanged("добавление " + b.getArticle());
     }
 
     public void update(Batch b) {
@@ -112,9 +126,14 @@ public final class BatchService {
             updated = imported.withChangeDate(LocalDate.now().format(DATE_FORMAT));
         }
         store.put(updated.getArticle(), updated);
+        notifyChanged("изменение " + updated.getArticle());
     }
 
-    public void delete(int article) { store.remove(article); }
+    public void delete(int article) {
+        boolean existed = store.get(article) != null;
+        store.remove(article);
+        if (existed) notifyChanged("удаление " + article);
+    }
 
     public Batch find(int article) { return store.get(article); }
 
