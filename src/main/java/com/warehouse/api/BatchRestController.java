@@ -41,7 +41,12 @@ public class BatchRestController {
             @RequestParam(value = "name", required = false) String name,
             @RequestParam(value = "quantity", required = false) Integer quantity,
             @RequestParam(value = "cell", required = false) Integer cell,
-            @RequestParam(value = "type", required = false) String type) {
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "arrivalDate", required = false) String arrival,
+            @RequestParam(value = "changeDate", required = false) String changed,
+            @RequestParam(value = "note", required = false) String note,
+            @RequestParam(value = "country", required = false) String country,
+            @RequestParam(value = "customsCode", required = false) String code) {
 
         return service.findAll().stream()
                 .filter(b -> article == null || b.getArticle() == article)
@@ -50,6 +55,11 @@ public class BatchRestController {
                                 .contains(name.toLowerCase(Locale.ROOT)))
                 .filter(b -> quantity == null || b.getQuantity() == quantity)
                 .filter(b -> cell == null || b.getCell() == cell)
+                .filter(b -> arrival == null || arrival.equals(b.getArrivalDate()))
+                .filter(b -> changed == null || changed.equals(b.getChangeDate()))
+                .filter(b -> note == null || b.getNote().contains(note))
+                .filter(b -> country == null || b instanceof ImportedBatch x && country.equalsIgnoreCase(x.getCountry()))
+                .filter(b -> code == null || b instanceof ImportedBatch x && code.equals(x.getCustomsCode()))
                 .filter(b -> type == null || typeMatches(b, type))
                 .toList();
     }
@@ -89,59 +99,17 @@ public class BatchRestController {
             );
         }
 
-        Batch current = service.find(article);
-
-        if (current == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Партия не найдена: " + article
-            );
-        }
-
-        if (!(current instanceof Editable)) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Архивная партия не редактируется"
-            );
-        }
-
-        if (!(batch instanceof Editable)) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Для PUT требуется Editable-тип"
-            );
-        }
-
-        service.update(batch);
-        return service.find(article);
+        return service.update(batch);
     }
 
     @DeleteMapping("/batches/{article}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable("article") int article) {
-        if (service.find(article) == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Партия не найдена: " + article
-            );
-        }
-
         service.delete(article);
     }
 
     @PostMapping("/batches/bulk")
     public ResponseEntity<Void> createBulk(@RequestBody List<Batch> batches) {
-        java.util.Set<Integer> seen = new java.util.HashSet<>();
-        for (Batch batch : batches) {
-            if (!seen.add(batch.getArticle())) {
-                throw new IllegalArgumentException("Повторяющийся артикул в запросе: " + batch.getArticle());
-            }
-            if (service.find(batch.getArticle()) != null) {
-                throw new IllegalArgumentException("Партия с артикулом " + batch.getArticle() + " уже существует");
-            }
-            List<String> errors = service.validateBatch(batch);
-            if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
-        }
         service.addAll(batches);
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
@@ -166,20 +134,22 @@ public class BatchRestController {
     public HashTableStatisticsDto statistics() {
         HashTable<Integer, Batch> table = service.getTable();
 
-        return new HashTableStatisticsDto(
-                table.size(),
-                table.getCapacity(),
-                table.getDeletedCount(),
-                table.getTotalProbes(),
-                table.getOperationCount(),
-                table.getLastResultIndex(),
-                table.getLastPath().length,
-                table.getLastPath(),
-                table.wasLastRehashed()
-        );
+        synchronized (table) {
+            return new HashTableStatisticsDto(
+                    table.size(),
+                    table.getCapacity(),
+                    table.getDeletedCount(),
+                    table.getTotalProbes(),
+                    table.getOperationCount(),
+                    table.getLastResultIndex(),
+                    table.getLastPath().length,
+                    table.getLastPath(),
+                    table.wasLastRehashed()
+            );
+        }
     }
 
-    @PostMapping(value = "/export", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    @PostMapping("/export")
     public ResponseEntity<byte[]> export(
             @RequestParam("format") String format,
             @RequestParam(value = "version", defaultValue = "3") int version) throws IOException {
@@ -225,7 +195,7 @@ public class BatchRestController {
             value = "/import",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE
     )
-    public ResponseEntity<?> importFile(
+    public ResponseEntity<List<Batch>> importFile(
             @RequestPart("file") MultipartFile file) throws IOException {
 
         if (file.isEmpty()) {
@@ -239,6 +209,8 @@ public class BatchRestController {
                 ? "import.json"
                 : file.getOriginalFilename();
 
+        if (!original.toLowerCase(Locale.ROOT).matches(".*[.](json|bin)"))
+            throw new IllegalArgumentException("Нужен файл JSON или BIN");
         String suffix = original.toLowerCase(Locale.ROOT).endsWith(".bin")
                 ? ".bin"
                 : ".json";
@@ -263,7 +235,7 @@ public class BatchRestController {
                 );
             }
 
-            return ResponseEntity.ok(service.findAll());
+            return ResponseEntity.ok(result.loaded());
 
         } finally {
             Files.deleteIfExists(temp);

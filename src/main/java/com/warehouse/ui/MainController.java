@@ -43,6 +43,12 @@ public class MainController implements Initializable {
     private final ObservableList<Batch> rows = FXCollections.observableArrayList();
     private final HashTableView hashView = new HashTableView();
 
+    @FXML private void handleRefresh() {
+        if (activeTask == null) refreshFromServer("ручное обновление");
+        else refreshPending = true;
+    }
+    private boolean refreshPending;
+
     @FXML private TableView<Batch> tableView;
     @FXML private TableColumn<Batch,Integer> colArticle, colQuantity, colCell;
     @FXML private TableColumn<Batch,String> colName, colDate, colChangeDate, colNote, colType;
@@ -73,31 +79,45 @@ public class MainController implements Initializable {
     }
 
     private void runAsync(String message, Callable<?> action, Consumer<Object> success) {
-        if (activeTask != null && activeTask.isRunning()) return;
+        if (activeTask != null) {
+            lblStatus.setText("Дождитесь завершения текущей операции");
+            return;
+        }
         Task<Object> task = new Task<>() { @Override protected Object call() throws Exception { return action.call(); } };
         activeTask = task;
         lblStatus.setText(message); btnCancel.setDisable(false);
         progressBar.progressProperty().bind(task.progressProperty());
         task.setOnSucceeded(e -> { finishTask(); if (success != null) success.accept(task.getValue()); });
         task.setOnFailed(e -> { Throwable ex = task.getException(); finishTask(); showNetworkError(ex); });
-        task.setOnCancelled(e -> { finishTask(); lblStatus.setText("Операция отменена"); });
+        task.setOnCancelled(e -> { finishTask(); lblStatus.setText("Ожидание отменено. Проверьте результат кнопкой «Обновить»."); });
         Thread thread = new Thread(task, "warehouse-rest-client"); thread.setDaemon(true); thread.start();
     }
     private void finishTask() {
         progressBar.progressProperty().unbind(); progressBar.setProgress(0); btnCancel.setDisable(true); activeTask = null;
+        if (refreshPending) {
+            refreshPending = false;
+            javafx.application.Platform.runLater(() -> {
+                if (activeTask == null) handleRefresh();
+            });
+        }
     }
     private void showNetworkError(Throwable ex) {
         String message = ex == null ? "Неизвестная ошибка" : ex.getMessage();
         if (ex instanceof ApiException apiError) message = "HTTP " + apiError.getStatusCode() + ": " + apiError.getMessage();
         else if (ex instanceof java.net.ConnectException || (message != null && message.contains("Connection refused")))
             message = "Не удалось подключиться к серверу. Запустите ServerApp и проверьте адрес API.";
-        error("Ошибка сетевого взаимодействия", message == null ? "Нет подробностей об ошибке" : message);
+        else if (ex instanceof java.net.http.HttpTimeoutException)
+            message = "Истекло время ожидания ответа сервера.";
+        else if (ex instanceof com.fasterxml.jackson.core.JsonProcessingException)
+            message = "Ответ сервера не соответствует ожидаемому формату.";
+        lblStatus.setText("Ошибка. Проверьте состояние кнопкой «Обновить».");
+        error("Ошибка операции", message == null ? "Нет подробностей об ошибке" : message);
     }
     private void refreshFromServer(String operation) {
-        runAsync("Получение данных с сервера...", () -> new Object[]{api.findAll(), api.snapshot()}, result -> {
+        runAsync("Получение данных с сервера...", () -> new Object[]{api.findAll().stream().map(BatchDto::toModel).toList(), api.snapshot()}, result -> {
             Object[] data = (Object[]) result;
-            @SuppressWarnings("unchecked") List<BatchDto> dtos = (List<BatchDto>) data[0];
-            rows.setAll(dtos.stream().map(BatchDto::toModel).toList());
+            @SuppressWarnings("unchecked") List<Batch> batches = (List<Batch>) data[0];
+            rows.setAll(batches);
             hashView.draw((StoreSnapshotDto)data[1], operation);
             lblStatus.setText("Подключено. Записей: " + rows.size());
         });
@@ -117,20 +137,30 @@ public class MainController implements Initializable {
         Batch selected = tableView.getSelectionModel().getSelectedItem(); if (selected == null) return;
         runAsync("Удаление через REST...", () -> { api.delete(selected.getArticle()); return null; }, r -> refreshFromServer("DELETE /batches/{article}"));
     }
+    private record SearchResult(Optional<BatchDto> batch, StoreSnapshotDto snapshot) {}
+
     @FXML private void handleFind() {
         final int article;
         try { article = Integer.parseInt(tfSearch.getText().trim()); }
         catch (NumberFormatException e) { error("Поиск", "Артикул должен быть целым числом"); return; }
-        runAsync("Поиск на сервере...", () -> api.findByArticle(article), result -> {
-            Optional<?> found = (Optional<?>) result;
-            if (found.isEmpty()) { lblStatus.setText("Артикул " + article + " не найден"); tableView.getSelectionModel().clearSelection(); }
-            else {
-                Batch b = ((BatchDto)found.get()).toModel();
-                Batch visible = rows.stream().filter(x -> x.getArticle() == b.getArticle()).findFirst().orElse(null);
-                if (visible != null) { tableView.getSelectionModel().select(visible); tableView.scrollTo(visible); }
-                lblStatus.setText("Найдено на сервере: " + b.getName());
+        runAsync("Поиск на сервере...", () -> {
+            var found = api.findByArticle(article);
+            return new SearchResult(found, api.snapshot());
+        }, result -> {
+            SearchResult answer = (SearchResult) result;
+            hashView.draw(answer.snapshot(), "GET /batches/" + article);
+            rows.removeIf(row -> row.getArticle() == article);
+            tableView.getSelectionModel().clearSelection();
+            if (answer.batch().isEmpty()) {
+                lblStatus.setText("Артикул " + article + " не найден");
+                return;
             }
-            refreshFromServer("GET /batches/" + article);
+            Batch match = answer.batch().get().toModel();
+            rows.add(match);
+            tableView.sort();
+            tableView.getSelectionModel().select(match);
+            tableView.scrollTo(match);
+            lblStatus.setText("Найдено: " + match.getName());
         });
     }
     @FXML private void handleSave() {
@@ -138,13 +168,10 @@ public class MainController implements Initializable {
         fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
         File file = fc.showSaveDialog(window()); if (file == null) return;
         int version = askTargetVersion(); if (version < 0) return;
-        runAsync("Получение данных для CSV...", () -> api.findAll(), result -> {
-            try {
-                List<Batch> batches = ((List<BatchDto>)result).stream().map(BatchDto::toModel).toList();
-                new CsvSaver().save(batches, file.toPath(), version);
-                lblStatus.setText("CSV сохранён на клиенте: " + file.getName() + " (v" + version + ")");
-            } catch (IOException e) { error("CSV", e.getMessage()); }
-        });
+        runAsync("Сохранение CSV...", () -> {
+            new CsvSaver().save(api.findAll().stream().map(BatchDto::toModel).toList(), file.toPath(), version);
+            return null;
+        }, r -> lblStatus.setText("CSV сохранён: " + file.getName()));
     }
     @FXML private void handleLoad() {
         FileChooser fc = new FileChooser(); fc.setTitle("Загрузить CSV");
@@ -154,6 +181,8 @@ public class MainController implements Initializable {
             LoadResult loaded = new CsvLoader().load(file.toPath());
             List<BatchDto> accepted = loaded.loaded().stream().filter(MainController::isValidBatch)
                     .map(BatchDto::from).toList();
+            if (accepted.size() != loaded.loaded().size())
+                throw new IllegalArgumentException("CSV содержит невалидные партии. Загрузка отменена.");
             api.addAll(accepted);
             return new Object[]{accepted.size(), loaded.errors()};
         }, r -> {
@@ -170,7 +199,7 @@ public class MainController implements Initializable {
         catch (NumberFormatException e) { error("Генерация", "Введите целое число записей"); return; }
         if (count <= 0 || count > MAX_GENERATE) { error("Генерация", "Число записей должно быть от 1 до " + MAX_GENERATE); return; }
         runAsync("Генерация и передача на сервер...", () -> {
-            List<BatchDto> generated = new GenerateTask(count).callForClient();
+            List<BatchDto> generated = new GenerateTask(count, api.findAll().stream().map(BatchDto::toModel).toList()).callForClient();
             api.addAll(generated); return generated.size();
         }, r -> { lblStatus.setText("Сгенерировано и передано: " + r); refreshFromServer("POST /batches/bulk"); });
     }
@@ -186,6 +215,9 @@ public class MainController implements Initializable {
         FileChooser fc = new FileChooser(); fc.setTitle("Импорт на сервер");
         fc.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("JSON/BIN", "*.json", "*.bin"));
         File file = fc.showOpenDialog(window()); if (file == null) return;
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Заменить все данные сервера? Старые версии будут преобразованы в v3.", ButtonType.YES, ButtonType.NO);
+        if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) return;
         runAsync("Передача файла серверу...", () -> api.importFile(Files.readAllBytes(file.toPath()), file.getName()), r -> {
             lblStatus.setText("Сервер импортировал записей: " + ((List<?>)r).size()); refreshFromServer("POST /import");
         });

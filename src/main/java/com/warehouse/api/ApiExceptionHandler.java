@@ -13,6 +13,16 @@ import java.net.URI;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(com.warehouse.service.BatchService.Conflict.class)
+    public ResponseEntity<ProblemDetail> conflict(IllegalArgumentException ex) {
+        return response(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(com.warehouse.service.BatchService.Missing.class)
+    public ResponseEntity<ProblemDetail> missing(IllegalArgumentException ex) {
+        return response(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ProblemDetail> status(ResponseStatusException ex) {
         HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
@@ -22,9 +32,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ProblemDetail> invalid(IllegalArgumentException ex) {
         String message = ex.getMessage() == null ? "Некорректный запрос" : ex.getMessage();
-        if (message.toLowerCase().contains("уже существует") || message.toLowerCase().contains("дубликат")) {
-            return response(HttpStatus.CONFLICT, message);
-        }
+
         return response(HttpStatus.BAD_REQUEST, message);
     }
 
@@ -37,7 +45,9 @@ public class ApiExceptionHandler {
     public ResponseEntity<ProblemDetail> migration(MigrationException ex) {
         HttpStatus status = ex.getCode() == MigrationException.Code.VERSION_TOO_NEW
                 ? HttpStatus.UNPROCESSABLE_ENTITY : HttpStatus.BAD_REQUEST;
-        return response(status, ex.getMessage());
+        var answer = response(status, ex.getMessage());
+        answer.getBody().setProperty("code", ex.getCode().name());
+        return answer;
     }
 
     @ExceptionHandler(IOException.class)
