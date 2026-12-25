@@ -29,6 +29,30 @@ public class HashTable<K, V> implements Serializable {
     private long totalProbes;
     private long operationCount;
 
+    @java.io.Serial
+    private void readObject(java.io.ObjectInputStream input)
+            throws java.io.IOException, ClassNotFoundException {
+        input.defaultReadObject();
+        if (capacity < START_CAPACITY || Integer.bitCount(capacity) != 1 ||
+                keys == null || values == null || states == null || lastPath == null ||
+                keys.length != capacity || values.length != capacity || states.length != capacity ||
+                lastPath.length != capacity || lastPathLength < 0 || lastPathLength > capacity ||
+                lastResultIndex < -1 || lastResultIndex >= capacity || keys == values)
+            throw new java.io.InvalidObjectException("Некорректная структура таблицы");
+        int occupied = 0, removed = 0;
+        for (int i = 0; i < capacity; i++) {
+            if (states[i] == null || (states[i] == SlotState.OCCUPIED) != (keys[i] != null))
+                throw new java.io.InvalidObjectException("Некорректная ячейка");
+            if (states[i] == SlotState.OCCUPIED) occupied++;
+            if (states[i] == SlotState.DELETED) removed++;
+        }
+        if (occupied != size || removed != deleted || occupied + removed > MAX_LOAD * capacity)
+            throw new java.io.InvalidObjectException("Некорректные счётчики таблицы");
+        for (int i = 0; i < lastPathLength; i++)
+            if (lastPath[i] < 0 || lastPath[i] >= capacity)
+                throw new java.io.InvalidObjectException("Некорректный путь проб");
+    }
+
     public HashTable() {
         allocate(START_CAPACITY);
     }

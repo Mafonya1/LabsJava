@@ -36,7 +36,7 @@ public class BatchService {
     private final CsvSaver saver = new CsvSaver();
 
     //Заменяет текущую таблицу на загруженную из файла
-    public void setStorage(HashTable<Integer, Batch> loadedStorage) {
+    public synchronized void setStorage(HashTable<Integer, Batch> loadedStorage) {
         this.store = (loadedStorage != null) ? loadedStorage : new HashTable<>();
         notifyChanged("замена хранилища");
     }
@@ -58,8 +58,23 @@ public class BatchService {
         return new LoadResult(accepted, errors);
     }
 
-    /** Кладёт в таблицу пачку партий (из файла или сгенерированных). */
-    public void addAll(List<Batch> batches) {
+    public static final class Conflict extends IllegalArgumentException {
+        public Conflict(int article) { super("Партия с артикулом " + article + " уже существует"); }
+    }
+
+    public static final class Missing extends IllegalArgumentException {
+        public Missing(int article) { super("Партия не найдена: " + article); }
+    }
+
+    public synchronized void addAll(List<Batch> batches) {
+        var seen = new java.util.HashSet<Integer>();
+        for (Batch batch : batches) {
+            if (batch == null) throw new IllegalArgumentException("Пустая запись");
+            var errors = validateBatch(batch);
+            if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
+            int key = batch.getArticle();
+            if (!seen.add(key) || store.get(key) != null) throw new Conflict(key);
+        }
         for (Batch b : batches) {
             store.put(b.getArticle(), b);
         }
@@ -70,9 +85,9 @@ public class BatchService {
      * Заменяет таблицу на загруженную, но только если все записи валидны.
      * Возвращает ошибки; если они есть — таблица не заменяется.
      */
-    public LoadResult setStorageValidated(HashTable<Integer, Batch> loadedStorage) {
+    public synchronized LoadResult setStorageValidated(HashTable<Integer, Batch> loadedStorage) {
         if (loadedStorage == null) {
-            this.store = new HashTable<>();
+            setStorage(null);
             return new LoadResult(List.of(), List.of());
         }
 
@@ -99,24 +114,22 @@ public class BatchService {
         saver.save(findAll(), file, targetVersion);
     }
 
-    public void add(Batch b) {
-        if (!(b instanceof Editable e)) {
-            throw new IllegalArgumentException("Добавлять можно только редактируемые типы");
-        }
-        List<String> errors = e.validate();
+    public synchronized void add(Batch b) {
+        if (!(b instanceof Editable)) throw new IllegalArgumentException("Архивные партии загружаются из файла");
+        List<String> errors = validateBatch(b);
         if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
         if (store.get(b.getArticle()) != null) {
-            throw new IllegalArgumentException("Партия с артикулом " + b.getArticle() + " уже существует");
+            throw new Conflict(b.getArticle());
         }
         store.put(b.getArticle(), b);
         notifyChanged("добавление " + b.getArticle());
     }
 
-    public void update(Batch b) {
+    public synchronized Batch update(Batch b) {
         Batch existing = store.get(b.getArticle());
-        if (existing == null) throw new IllegalArgumentException("Партия не найдена");
+        if (existing == null) throw new Missing(b.getArticle());
         if (!(existing instanceof Editable)) throw new IllegalStateException("Партия read-only");
-        if (!(b instanceof Editable e)) throw new IllegalArgumentException("Должен быть Editable");
+        if (!(b instanceof Editable e)) throw new IllegalStateException("Должен быть Editable");
         List<String> errors = e.validate();
         if (!errors.isEmpty()) throw new IllegalArgumentException(String.join("; ", errors));
 
@@ -127,25 +140,20 @@ public class BatchService {
         }
         store.put(updated.getArticle(), updated);
         notifyChanged("изменение " + updated.getArticle());
+        return updated;
     }
 
-    public void delete(int article) {
-        boolean existed = store.get(article) != null;
+    public synchronized void delete(int article) {
+        if (store.get(article) == null) throw new Missing(article);
         store.remove(article);
-        if (existed) notifyChanged("удаление " + article);
+        notifyChanged("удаление " + article);
     }
 
-    public Batch find(int article) { return store.get(article); }
+    public synchronized Batch find(int article) { return store.get(article); }
 
     /** Все партии списком. Обходим ячейки напрямую, чтобы не портить статистику проб. */
-    public List<Batch> findAll() {
-        List<Batch> result = new ArrayList<>();
-        for (int i = 0; i < store.getCapacity(); i++) {
-            if (store.getSlotState(i) == HashTable.SlotState.OCCUPIED) {
-                result.add(store.getValueAt(i));
-            }
-        }
-        return result;
+    public synchronized List<Batch> findAll() {
+        return store.values();
     }
 
     public List<String> validateBatch(Batch b) {
@@ -153,10 +161,10 @@ public class BatchService {
             return e.validate();
         }
         if (b instanceof com.warehouse.model.ArchivedBatch ab) {
-            return ab.validate();          // метод нужно добавить в ArchivedBatch (см. ниже)
+            return ab.validate();
         }
         return List.of();
     }
 
-    public HashTable<Integer, Batch> getTable() { return store; }
+    public synchronized HashTable<Integer, Batch> getTable() { return store; }
 }

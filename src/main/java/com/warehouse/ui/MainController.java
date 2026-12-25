@@ -42,6 +42,8 @@ public class MainController implements Initializable {
 
     private static final int MAX_GENERATE = 200000;
 
+    @FXML private void handleRefresh() { refresh("ручное обновление"); }
+
     @FXML private TableView<Batch> tableView;
     @FXML private TableColumn<Batch, Integer> colArticle;
     @FXML private TableColumn<Batch, String> colName;
@@ -55,6 +57,7 @@ public class MainController implements Initializable {
     @FXML private Button btnAdd;
     @FXML private Button btnEdit;
     @FXML private Button btnDelete;
+    @FXML private Button btnSave;
     @FXML private Button btnLoad;
     @FXML private Button btnGenerate;
     @FXML private Button btnCancel;
@@ -95,7 +98,10 @@ public class MainController implements Initializable {
         colNote.setCellValueFactory(cd -> new SimpleStringProperty(cd.getValue().getNote()));             // поле v3
 
         tableView.setItems(rows);
-        service.addChangeListener(operation -> Platform.runLater(() -> refresh("API/сервис: " + operation)));
+        service.addChangeListener(operation -> {
+            if (!Platform.isFxApplicationThread())
+                Platform.runLater(() -> refresh("API/сервис: " + operation));
+        });
         btnEdit.setDisable(true);
         btnDelete.setDisable(true);
         btnCancel.setDisable(true);
@@ -168,7 +174,8 @@ public class MainController implements Initializable {
         Batch sel = tableView.getSelectionModel().getSelectedItem();
         if (sel != null) {
             int article = sel.getArticle();
-            service.delete(article);
+            try { service.delete(article); }
+            catch (BatchService.Missing ex) { error("Удаление", ex.getMessage()); }
             refresh("remove(" + article + ")");
         }
     }
@@ -207,12 +214,16 @@ public class MainController implements Initializable {
         int targetVersion = askTargetVersion();
         if (targetVersion < 0) return;
 
-        try {
-            service.save(f.toPath(), targetVersion);
-            lblStatus.setText("Сохранено в CSV (версия схемы: v" + targetVersion + ")");
-        } catch (IOException e) {
-            error("Ошибка сохранения", e.getMessage());
-        }
+        Task<Void> save = new Task<>() {
+            protected Void call() throws IOException {
+                service.save(f.toPath(), targetVersion);
+                return null;
+            }
+        };
+        save.setOnSucceeded(e -> endTask("CSV сохранён, v" + targetVersion));
+        save.setOnFailed(e -> taskFailed(save));
+        startTask(save, "Сохранение CSV…");
+        btnCancel.setDisable(true);
     }
 
     // ---------- фоновые задачи ----------
@@ -248,7 +259,7 @@ public class MainController implements Initializable {
             return;
         }
 
-        generateTask = new GenerateTask(count);
+        generateTask = new GenerateTask(count, service.findAll());
         generateTask.setOnSucceeded(e -> generateFinished());
         generateTask.setOnFailed(e -> taskFailed(generateTask));
         generateTask.setOnCancelled(e -> taskCancelled());
@@ -274,11 +285,7 @@ public class MainController implements Initializable {
         int targetVersion = askTargetVersion();
         if (targetVersion < 0) return;                      // пользователь отказался
 
-        HashTable<Integer, Batch> snapshot = new HashTable<>();
-        for (Batch b : service.findAll()) {
-            snapshot.put(b.getArticle(), b);
-        }
-        exportTask = new ExportTask(serializer, snapshot, path, targetVersion);
+        exportTask = new ExportTask(serializer, service.getTable(), path, targetVersion);
         exportTask.setOnSucceeded(e -> exportFinished(path, targetVersion));
         exportTask.setOnFailed(e -> taskFailed(exportTask));
         exportTask.setOnCancelled(e -> taskCancelled());
@@ -392,7 +399,12 @@ public class MainController implements Initializable {
             if (problems.isEmpty()) accepted.add(b);
             else errors.add(new LoadError(-1, b.toString(), LoadError.ErrorCode.BAD_FIELD, String.join("; ", problems)));
         }
-        service.addAll(accepted);
+        try { service.addAll(accepted); }
+        catch (IllegalArgumentException ex) {
+            endTask("Добавление отменено");
+            error("Ошибка добавления", ex.getMessage());
+            return;
+        }
         refresh("загрузка файла");
         endTask("Загружено записей: " + accepted.size());
         if (!errors.isEmpty()) showErrors(new LoadResult(accepted, errors));
@@ -400,7 +412,12 @@ public class MainController implements Initializable {
 
     private void generateFinished() {
         List<Batch> generated = generateTask.getValue();
-        service.addAll(generated);
+        try { service.addAll(generated); }
+        catch (IllegalArgumentException ex) {
+            endTask("Добавление отменено");
+            error("Ошибка добавления", ex.getMessage());
+            return;
+        }
         refresh("генерация");
         endTask("Сгенерировано: " + generated.size() + ", в таблице: " + service.getTable().size());
     }
@@ -452,6 +469,7 @@ public class MainController implements Initializable {
     }
 
     private void startTask(Task<?> task, String text) {
+        btnSave.setDisable(true);
         btnLoad.setDisable(true);
         btnGenerate.setDisable(true);
         btnExport.setDisable(true);
@@ -469,6 +487,7 @@ public class MainController implements Initializable {
         progressBar.progressProperty().unbind();
         progressBar.setProgress(0);
         lblStatus.setText(text);
+        btnSave.setDisable(false);
         btnLoad.setDisable(false);
         btnGenerate.setDisable(false);
         btnExport.setDisable(false);

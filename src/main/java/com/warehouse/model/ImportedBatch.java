@@ -56,8 +56,8 @@ public class ImportedBatch extends Batch implements Editable {
     @Override
     public List<String> validate() {
         List<String> errors = validateFields();
-        if (country.isBlank()) errors.add("Страна обязательна");
-        if (customsCode.isBlank()) errors.add("Таможенный код обязателен");
+        if (country == null || country.isBlank()) errors.add("Страна обязательна");
+        if (customsCode == null || customsCode.isBlank()) errors.add("Таможенный код обязателен");
         return errors;
     }
 
