@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Optional;
 import java.time.Duration;
 
+/** Реализация API-клиента на стандартном java.net.http.HttpClient. */
 public final class HttpApiClient implements ApiClient {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
@@ -23,7 +24,6 @@ public final class HttpApiClient implements ApiClient {
     public HttpApiClient(String baseUrl, Duration timeout) {
         this.timeout = timeout; this.baseUrl = baseUrl.replaceAll("/$", ""); }
 
-    /** Возвращает действие для закрытия потока событий при выходе из GUI. */
     @Override public Runnable subscribe(Runnable refresh, Runnable offline) {
         var request = HttpRequest.newBuilder(URI.create(baseUrl + "/store/events"))
                 .header("Accept", "text/event-stream").GET().build();

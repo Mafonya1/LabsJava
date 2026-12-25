@@ -35,6 +35,7 @@ public class StoreEvents {
         client.onTimeout(() -> clients.remove(client));
         client.onError(error -> clients.remove(client));
         clients.add(client);
+        // После разрыва клиент перечитает и пропущенные изменения.
         try {
             client.send(SseEmitter.event().data("ready"));
         } catch (IOException | IllegalStateException ex) {
