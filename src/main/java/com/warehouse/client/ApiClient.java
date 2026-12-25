@@ -8,6 +8,7 @@ import java.util.Optional;
 
 /** Контракт взаимодействия GUI с сервером. */
 public interface ApiClient {
+    Runnable subscribe(Runnable refresh, Runnable offline);
     List<BatchDto> findAll() throws IOException, InterruptedException;
     Optional<BatchDto> findByArticle(int article) throws IOException, InterruptedException;
     BatchDto create(BatchDto dto) throws IOException, InterruptedException;

@@ -1,2 +1,4 @@
 @echo off
-call mvnw.cmd javafx:run
+cd /d "%~dp0"
+call mvn javafx:run
+if errorlevel 1 pause

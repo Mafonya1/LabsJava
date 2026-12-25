@@ -1,2 +1,4 @@
 @echo off
-call mvnw.cmd spring-boot:run
+cd /d "%~dp0"
+call mvn spring-boot:run
+if errorlevel 1 pause

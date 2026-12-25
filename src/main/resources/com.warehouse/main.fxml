@@ -7,6 +7,7 @@
     <top>
         <VBox spacing="6" style="-fx-padding: 10;">
             <HBox spacing="8">
+                <Button fx:id="btnRefresh" onAction="#handleRefresh" text="Обновить" />
                 <Button fx:id="btnAdd" onAction="#handleAdd" text="Добавить" />
                 <Button fx:id="btnEdit" onAction="#handleEdit" text="Изменить" />
                 <Button fx:id="btnDelete" onAction="#handleDelete" text="Удалить" />
@@ -24,8 +25,8 @@
                 <Button fx:id="btnGenerate" onAction="#handleGenerate" text="Сгенерировать" />
                 <Button fx:id="btnCancel" onAction="#handleCancel" text="Отмена" />
                 <ProgressBar fx:id="progressBar" prefWidth="140" progress="0.0" />
-                <Label fx:id="lblStatus" text="" />
             </HBox>
+            <Label fx:id="lblStatus" text="" />
         </VBox>
     </top>
     <center>

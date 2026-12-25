@@ -123,9 +123,9 @@ public class HashTableView extends Canvas {
                 + "   Удалённых: " + snapshot.deletedCount(), 8, 36);
         g.fillText("Проб в операции: " + path.length + "   Среднее: " + String.format("%.2f", average), 8, 54);
         g.fillText("Путь: " + pathText + (snapshot.lastRehashed() ? "   [был рехеш]" : ""), 8, 72);
-        g.fillText("Снимок структуры, полученный с сервера (только визуализация)", 8, 90);
+        g.fillText("Снимок сервера. Показано ячеек: " + cells + " из " + snapshot.capacity(), 8, 90);
         com.warehouse.dto.StoreSnapshotDto.SlotDto[] byIndex =
-                new com.warehouse.dto.StoreSnapshotDto.SlotDto[snapshot.capacity()];
+                new com.warehouse.dto.StoreSnapshotDto.SlotDto[cells];
         for (var slot : snapshot.slots()) if (slot.index() >= 0 && slot.index() < byIndex.length) byIndex[slot.index()] = slot;
         for (int i = 0; i < cells; i++) {
             double x = 8 + (i % COLUMNS) * CELL_WIDTH;
