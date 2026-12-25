@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Optional;
 import java.time.Duration;
 
-/** Реализация API-клиента на стандартном java.net.http.HttpClient. */
 public final class HttpApiClient implements ApiClient {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
