@@ -25,6 +25,7 @@ public class StoreEvents {
     public StoreEvents(BatchService service) {
         this.service = service;
         service.addChangeListener(listener);
+        // Сетевой ввод-вывод выполняется вне блокировки BatchService.
         sender.scheduleWithFixedDelay(this::publish, 150, 150, TimeUnit.MILLISECONDS);
     }
 
