@@ -59,7 +59,12 @@ public abstract class Batch implements Serializable {
         if (name.isBlank()) errors.add("Название не может быть пустым");
         if (quantity < 0) errors.add("Количество не может быть отрицательным");
         if (cell <= 0) errors.add("Ячейка должна быть > 0");
-        if (arrivalDate.isBlank()) errors.add("Дата завоза обязательна");
+        try {
+            java.time.LocalDate.parse(arrivalDate, java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu")
+                    .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+        } catch (java.time.format.DateTimeParseException ex) {
+            errors.add("Нужна существующая дата завоза в формате ДД.ММ.ГГГГ");
+        }
         return errors;
     }
 
@@ -120,7 +125,7 @@ public abstract class Batch implements Serializable {
         ObjectInputStream.GetField fields = in.readFields();
         // В старом файле (v1) поля schemaVersion не было: get вернёт значение по умолчанию 1
         int version = fields.get("schemaVersion", 1);
-        if (version < 1) {
+        if (version < 1 || version > CURRENT_VERSION) {
             throw new InvalidObjectException("Некорректная версия записи: " + version);
         }
         // Версию «из будущего» отсекает BinaryBatchSerializer по заголовку файла (BinaryEnvelope)
@@ -170,6 +175,7 @@ public abstract class Batch implements Serializable {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
         if (!(o instanceof Batch other)) return false;
         return article == other.article
                 && quantity == other.quantity

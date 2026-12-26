@@ -9,6 +9,7 @@ import com.warehouse.model.Batch;
 import com.warehouse.model.Editable;
 import com.warehouse.model.ImportedBatch;
 import com.warehouse.service.BatchService;
+import com.warehouse.dto.StoreSnapshotDto;
 import com.warehouse.structure.HashTable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -40,7 +41,12 @@ public class BatchRestController {
             @RequestParam(value = "name", required = false) String name,
             @RequestParam(value = "quantity", required = false) Integer quantity,
             @RequestParam(value = "cell", required = false) Integer cell,
-            @RequestParam(value = "type", required = false) String type) {
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "arrivalDate", required = false) String arrival,
+            @RequestParam(value = "changeDate", required = false) String changed,
+            @RequestParam(value = "note", required = false) String note,
+            @RequestParam(value = "country", required = false) String country,
+            @RequestParam(value = "customsCode", required = false) String code) {
 
         return service.findAll().stream()
                 .filter(b -> article == null || b.getArticle() == article)
@@ -49,6 +55,11 @@ public class BatchRestController {
                                 .contains(name.toLowerCase(Locale.ROOT)))
                 .filter(b -> quantity == null || b.getQuantity() == quantity)
                 .filter(b -> cell == null || b.getCell() == cell)
+                .filter(b -> arrival == null || arrival.equals(b.getArrivalDate()))
+                .filter(b -> changed == null || changed.equals(b.getChangeDate()))
+                .filter(b -> note == null || b.getNote().contains(note))
+                .filter(b -> country == null || b instanceof ImportedBatch x && country.equalsIgnoreCase(x.getCountry()))
+                .filter(b -> code == null || b instanceof ImportedBatch x && code.equals(x.getCustomsCode()))
                 .filter(b -> type == null || typeMatches(b, type))
                 .toList();
     }
@@ -88,66 +99,60 @@ public class BatchRestController {
             );
         }
 
-        Batch current = service.find(article);
-
-        if (current == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Партия не найдена: " + article
-            );
-        }
-
-        if (!(current instanceof Editable)) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Архивная партия не редактируется"
-            );
-        }
-
-        if (!(batch instanceof Editable)) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Для PUT требуется Editable-тип"
-            );
-        }
-
-        service.update(batch);
-        return service.find(article);
+        return service.update(batch);
     }
 
     @DeleteMapping("/batches/{article}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable("article") int article) {
-        if (service.find(article) == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Партия не найдена: " + article
-            );
-        }
-
         service.delete(article);
+    }
+
+    @PostMapping("/batches/bulk")
+    public ResponseEntity<Void> createBulk(@RequestBody List<Batch> batches) {
+        service.addAll(batches);
+        return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @GetMapping("/store/snapshot")
+    public StoreSnapshotDto snapshot() {
+        HashTable<Integer, Batch> table = service.getTable();
+        synchronized (table) {
+            List<StoreSnapshotDto.SlotDto> slots = new java.util.ArrayList<>();
+            for (int i = 0; i < table.getCapacity(); i++) {
+                HashTable.SlotState state = table.getSlotState(i);
+                Integer key = state == HashTable.SlotState.OCCUPIED ? table.getKeyAt(i) : null;
+                slots.add(new StoreSnapshotDto.SlotDto(i, state.name(), key));
+            }
+            return new StoreSnapshotDto(table.getCapacity(), table.size(), table.getDeletedCount(),
+                    table.getTotalProbes(), table.getOperationCount(), table.getLastResultIndex(),
+                    table.getLastPath(), table.wasLastRehashed(), slots);
+        }
     }
 
     @GetMapping("/store/statistics")
     public HashTableStatisticsDto statistics() {
         HashTable<Integer, Batch> table = service.getTable();
 
-        return new HashTableStatisticsDto(
-                table.size(),
-                table.getCapacity(),
-                table.getDeletedCount(),
-                table.getTotalProbes(),
-                table.getOperationCount(),
-                table.getLastResultIndex(),
-                table.getLastPath().length,
-                table.getLastPath(),
-                table.wasLastRehashed()
-        );
+        synchronized (table) {
+            return new HashTableStatisticsDto(
+                    table.size(),
+                    table.getCapacity(),
+                    table.getDeletedCount(),
+                    table.getTotalProbes(),
+                    table.getOperationCount(),
+                    table.getLastResultIndex(),
+                    table.getLastPath().length,
+                    table.getLastPath(),
+                    table.wasLastRehashed()
+            );
+        }
     }
 
-    @PostMapping(value = "/export", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    @PostMapping("/export")
     public ResponseEntity<byte[]> export(
-            @RequestParam("format") String format) throws IOException {
+            @RequestParam("format") String format,
+            @RequestParam(value = "version", defaultValue = "3") int version) throws IOException {
 
         String normalized = format.toLowerCase(Locale.ROOT);
 
@@ -158,11 +163,14 @@ public class BatchRestController {
             );
         }
 
+        if (version < 1 || version > Batch.CURRENT_VERSION) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Неподдерживаемая версия схемы");
+        }
         Path temp = Files.createTempFile("batches-export-", "." + normalized);
 
         try {
             Serializer serializer = Serializers.forFile(temp);
-            serializer.save(service.getTable(), temp, Batch.CURRENT_VERSION);
+            serializer.save(service.getTable(), temp, version);
 
             byte[] data = Files.readAllBytes(temp);
 
@@ -187,7 +195,7 @@ public class BatchRestController {
             value = "/import",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE
     )
-    public ResponseEntity<?> importFile(
+    public ResponseEntity<List<Batch>> importFile(
             @RequestPart("file") MultipartFile file) throws IOException {
 
         if (file.isEmpty()) {
@@ -201,6 +209,8 @@ public class BatchRestController {
                 ? "import.json"
                 : file.getOriginalFilename();
 
+        if (!original.toLowerCase(Locale.ROOT).matches(".*[.](json|bin)"))
+            throw new IllegalArgumentException("Нужен файл JSON или BIN");
         String suffix = original.toLowerCase(Locale.ROOT).endsWith(".bin")
                 ? ".bin"
                 : ".json";
@@ -225,7 +235,7 @@ public class BatchRestController {
                 );
             }
 
-            return ResponseEntity.ok(service.findAll());
+            return ResponseEntity.ok(result.loaded());
 
         } finally {
             Files.deleteIfExists(temp);
